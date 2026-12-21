@@ -326,7 +326,7 @@ def executar_confirmada(s: dict, acao: str, d: dict) -> dict:
 
 
 # ------------------------------------------- o que o coordenador enxerga
-def _f(nome: str, descricao: str, **campos: str) -> dict:
+def _f(nome: str, descricao: str, /, **campos: str) -> dict:
     f: dict = {"name": nome, "description": descricao}
     if campos:
         f["parameters"] = {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in campos.items()}}
@@ -359,6 +359,15 @@ ESPECIALISTAS = {
         "esquecer": (esquecer, _f("esquecer", "Apaga um fato guardado na memória.", fato="o fato a esquecer")),
         "lembrar_conversa": (lembrar_conversa, _f("lembrar_conversa", "Procura em conversas ANTIGAS, que não aparecem no histórico.", termos="palavras-chave")),
     },
+}
+# Só entram na lista quando a conversa vem do PC. A nuvem não executa nada: devolve
+# o pedido, e hub/computador.py confere e faz.
+DO_PC = {
+    "pc_volume": _f("pc_volume", "Muda o volume do computador. Use nivel para um valor exato (0 a 100) ou passo para mais/menos.",
+                    nivel="0 a 100", passo="ex.: 10 ou -10"),
+    "pc_mudo": _f("pc_mudo", "Tira ou devolve o som do computador."),
+    "pc_bloquear": _f("pc_bloquear", "Bloqueia a tela do computador."),
+    "pc_abrir": _f("pc_abrir", "Abre um programa instalado no computador.", nome="nome do programa"),
 }
 FERRAMENTAS = {nome: (esp, *item) for esp, itens in ESPECIALISTAS.items() for nome, item in itens.items()}
 DECLARACOES = [declaracao for _, _, declaracao in FERRAMENTAS.values()]

@@ -598,7 +598,7 @@ _trava_comando = asyncio.Lock()
 async def comando(pedido: dict) -> dict:
     texto = str(pedido.get("texto", "")).strip()[:300]
     resposta = await _entender(texto)
-    if resposta["acao"] not in ("pergunta", "vazio", "parar", "inicio"):   # a pergunta a nuvem já guarda
+    if not resposta.pop("ja_anotado", False) and resposta["acao"] not in ("pergunta", "vazio", "parar", "inicio"):   # a pergunta a nuvem já guarda
         nuvem.anotar(texto, resposta.get("fala") or MOSTREI.get(resposta["acao"], "Feito."))
     return resposta
 
@@ -636,6 +636,10 @@ async def _entender(texto: str) -> dict:
         async with _trava_comando:
             try:
                 r = await asyncio.wait_for(asyncio.to_thread(ia.conversar, texto), 100)
+                if r.get("comando"):      # a IA entendeu um pedido para o PC: confere e faz aqui
+                    c = computador.validar(r["comando"])
+                    fala = await asyncio.to_thread(computador.executar, c) if c else "Isso eu ainda não sei fazer no PC."
+                    return {"acao": "computador", "texto": texto, "fala": fala, "ja_anotado": True}
                 resposta.update(resposta=r["fala"], confirmar=r.get("confirmar", False), atualizar=r.get("atualizar", ""), origem=r["origem"])
                 if r.get("atualizar") == "agenda":
                     _cache.pop("agenda", None)
@@ -729,6 +733,13 @@ async def eventos_da_tela(esperar: float = 0) -> dict:
 @app.get("/api/despertar")
 async def ver_despertar() -> dict:
     return {**despertar.config(), **despertar.estado}
+
+
+# A tela avisa quando fecha o microfone: só então o "Hey Jarvis" volta a escutar
+@app.post("/api/despertar/livre")
+async def microfone_livre(pedido: dict) -> dict:
+    despertar.liberar(str(pedido.get("motivo", ""))[:80])
+    return {"ok": True}
 
 
 @app.post("/api/despertar")

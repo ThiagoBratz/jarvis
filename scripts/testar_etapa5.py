@@ -221,6 +221,21 @@ confere("música só no PC", "PC" in iphone("toca uma música")["fala"])
 m = post({"acao": "memoria"}, cookie=cookie)[1]
 confere("diário registra o que ele fez", {"criou evento", "apagou evento", "criou tarefa", "concluiu tarefa"} <= {x["acao"] for x in m["registro"]}, m["registro"])
 
+print("=== Comandos do PC ===")
+ia["proxima"] = ("pc_volume", {"nivel": "70"})
+r = pc("tá baixinho demais, bota num setenta aí")
+confere("PC: a IA devolve o comando para o PC fazer", r["comando"] == {"acao": "volume", "nivel": "70"}, r)
+ia["proxima"] = ("pc_bloquear", {})
+r = iphone("faz aquele negócio de bloquear lá")
+confere("iPhone não comanda o PC", not r.get("comando") and "Não sei fazer" in r["fala"], r)
+from hub import computador  # noqa: E402
+VOLUMES = {"aumentar o volume pra 70": {"nivel": 70}, "volume em 40": {"nivel": 40}, "aumenta o volume": {"passo": 10},
+           "aumenta 20 no volume": {"passo": 20}, "abaixa um pouco o som": {"passo": -10}, "deixa o som na metade": {"nivel": 50}}
+for frase, esperado in VOLUMES.items():
+    confere(f'"{frase}"', computador.classificar(frase) == {"acao": "volume", **esperado}, computador.classificar(frase))
+confere("frase comum com 'volume' não mexe no som", computador.classificar("o volume de vendas subiu 10 por cento") is None)
+confere("só ações da lista passam", computador.validar({"acao": "formatar"}) is None and computador.validar({"acao": "volume", "nivel": "900"}) == {"acao": "volume", "nivel": 100})
+
 print("=== Voz e falhas ===")
 wav = base64.b64encode(b"RIFF" + b"0" * 100).decode()
 confere("áudio vira texto", post({"acao": "ouvir", "audio": wav}, cookie=cookie)[1]["texto"] == "que horas são")

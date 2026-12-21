@@ -5,8 +5,15 @@ só sabe dizer se ouviu "Hey Jarvis" ou não: nada é gravado nem enviado. Quand
 ouve, a tela abre o microfone do jeito de sempre (como se você apertasse M).
 
 Liga e desliga: ícone da bandeja > "Ouvir Hey Jarvis". Fica guardado em
-~/.openjarvis/connectors/despertar.json -> {"ligado": true, "sensibilidade": 0.5}
+~/.openjarvis/connectors/despertar.json -> {"ligado": true, "sensibilidade": 0.4}
 (sensibilidade: menor = acorda mais fácil, e também mais vezes por engano).
+
+Depois de cada chamado o microfone é FECHADO aqui e reaberto do zero quando a tela
+termina de gravar. Dois programas no mesmo microfone (este e o Edge, com
+cancelamento de eco) às vezes deixam um deles recebendo só silêncio.
+
+Diário para achar problemas: resultados-testes/despertar.txt (fora do Git). Só tem
+horários, notas e o que aconteceu, nunca o que foi dito.
 
 O modelo "hey jarvis" é CC BY-NC-SA 4.0 (uso não comercial): é baixado na
 instalação e não faz parte deste repositório.
@@ -24,11 +31,27 @@ from pathlib import Path
 
 ARQ = Path(os.path.expanduser("~")) / ".openjarvis" / "connectors" / "despertar.json"
 TAXA, BLOCO = 16000, 1280      # 80 ms, o tamanho que o modelo espera
-DESCANSO = 4.0                 # segundos sem acordar de novo depois de acordar
 log = logging.getLogger("uvicorn.error")
 
 estado = {"instalado": None, "ouvindo": False, "erro": "", "maior_nota": 0.0}
 _linha: threading.Thread | None = None
+_livre = threading.Event()
+ESPERA_TELA = 25               # se a tela não avisar que terminou, volta a escutar mesmo assim
+DIARIO = Path(__file__).resolve().parent.parent / "resultados-testes" / "despertar.txt"
+
+
+def anotar(texto: str) -> None:
+    try:
+        DIARIO.parent.mkdir(exist_ok=True)
+        linhas = DIARIO.read_text(encoding="utf-8").splitlines()[-400:] if DIARIO.exists() else []
+        DIARIO.write_text("\n".join([*linhas, f"{time.strftime('%d/%m %H:%M:%S')} {texto}"]) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def liberar(motivo: str = "") -> None:
+    anotar(f"tela: {motivo or 'microfone livre'}")
+    _livre.set()
 
 
 def config() -> dict:
@@ -37,9 +60,9 @@ def config() -> dict:
     except (OSError, ValueError):
         cfg = {}
     try:
-        sensibilidade = min(0.95, max(0.1, float(cfg.get("sensibilidade", 0.5))))
+        sensibilidade = min(0.95, max(0.1, float(cfg.get("sensibilidade", 0.4))))
     except (TypeError, ValueError):
-        sensibilidade = 0.5
+        sensibilidade = 0.4
     return {"ligado": bool(cfg.get("ligado", True)), "sensibilidade": sensibilidade}
 
 
@@ -61,8 +84,10 @@ def _acordou() -> None:
 
 
 def _escutar(modelo, sd) -> None:
-    """Fica nisto até desligarem ou o microfone sumir."""
+    """Escuta até ouvir o chamado, desligarem ou o microfone sumir."""
     fila: queue.Queue = queue.Queue(maxsize=50)
+    chamou = False
+    _livre.clear()
 
     def chegou(dados, _quadros, _tempo, _situacao):
         try:
@@ -70,24 +95,46 @@ def _escutar(modelo, sd) -> None:
         except queue.Full:
             pass
 
-    ultimo, conferido, cfg = 0.0, 0.0, config()
+    conferido, cfg = 0.0, config()
+    quase, mudo_desde, inicio = 0.0, time.monotonic(), time.monotonic()
+    modelo.reset()
     with sd.InputStream(samplerate=TAXA, blocksize=BLOCO, channels=1, dtype="int16", callback=chegou):
         estado.update(ouvindo=True, erro="")
         log.info('Despertar: ouvindo "Hey Jarvis"')
+        anotar("escutando")
         while True:
             audio = fila.get(timeout=5)              # 5 s sem áudio: o microfone foi desconectado
+            if _livre.is_set():                      # a tela usou o microfone (tecla M ou orbe): reabre do zero
+                _livre.clear()
+                return
             agora = time.monotonic()
             if agora - conferido > 2:                # o menu da bandeja muda o arquivo
                 conferido, cfg = agora, config()
                 if not cfg["ligado"]:
                     return
+            if int(abs(audio).max()) > 3:
+                mudo_desde = agora
+            elif agora - mudo_desde > 15:            # zero absoluto: o Windows parou de entregar o som
+                anotar("microfone só com silêncio: reabrindo")
+                return
             nota = float(max(modelo.predict(audio).values()))
+            if agora - inicio < 1:                   # o modelo ainda está enchendo a memória dele
+                continue
             estado["maior_nota"] = max(nota, estado["maior_nota"] * 0.999)
-            if nota >= cfg["sensibilidade"] and agora - ultimo > DESCANSO:
-                ultimo = agora
+            if nota >= cfg["sensibilidade"]:
                 log.info("Despertar: ouvi o chamado (nota %.2f)", nota)
-                modelo.reset()
-                _acordou()
+                anotar(f"ouvi o chamado (nota {nota:.2f})")
+                chamou = True
+                break
+            if nota > 0.15 and agora - quase > 3:
+                quase = agora
+                anotar(f"quase (nota {nota:.2f})")
+    if chamou:                                       # aqui o microfone já está fechado
+        _livre.clear()
+        _acordou()
+        if not _livre.wait(ESPERA_TELA):
+            anotar("a tela não avisou que terminou: voltando a escutar")
+        time.sleep(0.3)
 
 
 def _trabalho() -> None:
@@ -110,9 +157,10 @@ def _trabalho() -> None:
             except Exception as erro:  # noqa: BLE001 - sem microfone, em uso exclusivo...
                 estado["erro"] = f"{type(erro).__name__}: {erro}"[:200]
             if estado["erro"] and estado["ouvindo"]:
-                log.warning("Despertar: %s. Tento de novo em 20 s", estado["erro"])
+                log.warning("Despertar: %s. Tento de novo em 10 s", estado["erro"])
+                anotar(f"erro: {estado['erro']}")
             estado["ouvindo"] = False
-            time.sleep(20 if estado["erro"] else 1)
+            time.sleep(10 if estado["erro"] else 0.1)
         else:
             time.sleep(1)
 

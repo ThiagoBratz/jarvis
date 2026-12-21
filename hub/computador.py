@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import re
-import time
 from pathlib import Path
 
 from hub.comandos import _normalizar
@@ -33,6 +32,48 @@ CENAS = re.compile(r"\b(agenda|clima|tempo|noticias?|e[\s-]?mails?|tarefas?|brie
 PROIBIDOS = re.compile(r"\b(uninstall|desinstalar?|remover|uninst)\b")
 
 
+SOBE = r"\b(?:aument\w+|sobe|subir|suba|mais alto)\b"
+DESCE = r"\b(?:abaix\w+|baix\w+|diminu\w+|reduz\w*|mais baixo)\b"
+
+
+def _volume(t: str) -> dict | None:
+    """"aumenta o volume pra 70", "volume 70", "deixa o som em metade", "abaixa um pouco o volume"..."""
+    if len(t.split()) > 12 or not re.search(r"\b(?:volume|som)\b", t):
+        return {"acao": "volume", "passo": 10 if t == "mais alto" else -10} if t in ("mais alto", "mais baixo") else None
+    if not re.match(r"(?:aument|sob|sub|abaix|baix|diminu|reduz|deix|coloc|bot|poe|muda|volume|som|mais|um pouco|quero|da pra)", t) \
+            or re.search(r"\bvolume (?:de|da|do) \D", t):
+        return None                               # "o volume de vendas subiu" não é para o PC
+    m = re.search(r"\b(\d{1,3})\b", t) or re.search(r"\b(" + "|".join(NUMEROS) + r")\b", t)
+    if m and (re.search(r"\bvolume\b", t) or re.search(SOBE + "|" + DESCE, t) or re.match(r"(?:deixa|coloca|bota|poe)", t)):
+        n = int(m[1]) if m[1].isdigit() else NUMEROS[m[1]]
+        # "aumenta 10" / "em 10 por cento a mais" soma; "aumenta PRA 10" define
+        if re.search(SOBE + "|" + DESCE, t) and not re.search(r"\b(?:pra|para|em|no|na|ate|a) (?:o |os |a )?" + m[1], t):
+            return {"acao": "volume", "passo": n if re.search(SOBE, t) else -n}
+        return {"acao": "volume", "nivel": min(100, n)}
+    if re.search(SOBE, t):
+        return {"acao": "volume", "passo": 10}
+    if re.search(DESCE, t):
+        return {"acao": "volume", "passo": -10}
+    return None
+
+
+def validar(c: dict) -> dict | None:
+    """Pedido vindo da nuvem (a IA entendeu uma frase fora do comum): só passa o que está nesta lista."""
+    acao = str(c.get("acao", ""))
+    if acao in ("bloquear", "mudo"):
+        return {"acao": acao}
+    if acao == "abrir":
+        nome = _normalizar(str(c.get("nome", "")))[:40]
+        return {"acao": "abrir", "nome": nome} if nome else None
+    if acao == "volume":
+        for campo, menor in (("nivel", 0), ("passo", -100)):
+            try:
+                return {"acao": "volume", campo: max(menor, min(100, int(float(c[campo]))))}
+            except (KeyError, TypeError, ValueError):
+                continue
+    return None
+
+
 def classificar(texto: str) -> dict | None:
     t = _normalizar(texto)
     t = re.sub(r"^(por favor|pode)\s+", "", t)
@@ -40,14 +81,9 @@ def classificar(texto: str) -> dict | None:
         return {"acao": "bloquear"}
     if re.fullmatch(r"(?:muta|mutar|tira o som|corta o som|sem som|deixa mudo|desmuta|volta o som|liga o som)", t):
         return {"acao": "mudo"}
-    m = re.fullmatch(r"(?:(?:bota|coloca|deixa|poe) )?(?:o )?volume (?:em|no|na|pra|para|a) (\d{1,3}|\w+)(?: (?:por cento|porcento))?", t)
-    if m:
-        n = int(m[1]) if m[1].isdigit() else NUMEROS.get(m[1])
-        return {"acao": "volume", "nivel": min(100, n)} if n is not None else None
-    if re.fullmatch(r"(?:aumenta|aumentar|sobe|subir)(?: (?:o|um pouco o|mais o))? (?:volume|som)(?: (?:um pouco|mais))?|mais alto", t):
-        return {"acao": "volume", "passo": 10}
-    if re.fullmatch(r"(?:abaixa|abaixar|baixa|diminui|diminuir)(?: (?:o|um pouco o|mais o))? (?:volume|som)(?: (?:um pouco|mais))?|mais baixo", t):
-        return {"acao": "volume", "passo": -10}
+    volume = _volume(t)
+    if volume:
+        return volume
     m = re.fullmatch(r"(?:abre|abrir|abra|inicia|iniciar|executa)(?: (?:o|a|os|as|meu|minha))?(?: (?:programa|aplicativo|app))?(?: (?:o|a|do|da))? (.{2,40})", t)
     if m and not CENAS.search(m[1]):
         return {"acao": "abrir", "nome": m[1].strip()}
@@ -80,16 +116,66 @@ def procurar(nome: str, programas: dict[str, Path]) -> tuple[str, Path] | None:
     return melhor, programas[melhor]
 
 
-# Teclas de volume do teclado: cada toque muda 2%
-_MUDO, _MENOS, _MAIS = 0xAD, 0xAE, 0xAF
-
-
-def _tecla(codigo: int, vezes: int = 1) -> None:
+# --------------------------------------------- volume do Windows (Core Audio)
+# A API oficial, chamada direto pelo ctypes (sem instalar nada). Diferente das
+# teclas de volume, ela diz em quanto o volume FICOU: o JARVIS só fala o que
+# conferiu. Os números são a posição de cada função na tabela do objeto COM.
+def _mixer(usar):
     import ctypes
-    for _ in range(vezes):
-        ctypes.windll.user32.keybd_event(codigo, 0, 0, 0)
-        ctypes.windll.user32.keybd_event(codigo, 0, 2, 0)
-        time.sleep(0.004)
+    from ctypes import POINTER, byref, c_float, c_int, c_ubyte, c_uint, c_ulong, c_ushort, c_void_p
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("a", c_ulong), ("b", c_ushort), ("c", c_ushort), ("d", c_ubyte * 8)]
+
+    ole = ctypes.OleDLL("ole32")      # erro do Windows vira OSError sozinho
+
+    def guid(texto: str) -> Guid:
+        g = Guid()
+        ole.CLSIDFromString(ctypes.c_wchar_p(texto), byref(g))
+        return g
+
+    def metodo(objeto, posicao: int, *tipos):
+        tabela = ctypes.cast(objeto, POINTER(POINTER(c_void_p))).contents
+        funcao = ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *tipos)(tabela[posicao])
+        return lambda *valores: funcao(objeto, *valores)
+
+    def soltar(objeto) -> None:
+        if objeto:
+            tabela = ctypes.cast(objeto, POINTER(POINTER(c_void_p))).contents
+            ctypes.WINFUNCTYPE(c_ulong, c_void_p)(tabela[2])(objeto)
+
+    iniciou = ctypes.windll.ole32.CoInitializeEx(None, 0) >= 0
+    lista, saida, volume = c_void_p(), c_void_p(), c_void_p()
+    try:
+        ole.CoCreateInstance(byref(guid("{BCDE0395-E52F-467C-8E3D-C4579291692E}")), None, 23,
+                             byref(guid("{A95664D2-9614-4F35-A746-DE8DB63617E6}")), byref(lista))
+        metodo(lista, 4, c_int, c_int, POINTER(c_void_p))(0, 1, byref(saida))          # saída de som padrão
+        metodo(saida, 3, POINTER(Guid), c_ulong, c_void_p, POINTER(c_void_p))(
+            byref(guid("{5CDF2C82-841E-4546-9722-0CF74078229A}")), 23, None, byref(volume))
+
+        def ler() -> int:
+            v = c_float()
+            metodo(volume, 9, POINTER(c_float))(byref(v))
+            return round(v.value * 100)
+
+        def mudar(nivel: int) -> int:
+            metodo(volume, 7, c_float, c_void_p)(max(0, min(100, nivel)) / 100, None)
+            if nivel > 0:
+                metodo(volume, 14, c_int, c_void_p)(0, None)      # estava mudo: volta o som
+            return ler()
+
+        def mudo() -> bool:
+            m = c_int()
+            metodo(volume, 15, POINTER(c_int))(byref(m))
+            metodo(volume, 14, c_int, c_void_p)(0 if m.value else 1, None)
+            return not m.value
+
+        return usar(ler, mudar, mudo)
+    finally:
+        for objeto in (volume, saida, lista):
+            soltar(objeto)
+        if iniciou:
+            ctypes.windll.ole32.CoUninitialize()
 
 
 def executar(c: dict) -> str:
@@ -100,16 +186,14 @@ def executar(c: dict) -> str:
     if acao == "bloquear":
         import ctypes
         return "Bloqueando a tela." if ctypes.windll.user32.LockWorkStation() else "Não consegui bloquear a tela."
-    if acao == "mudo":
-        _tecla(_MUDO)
-        return ""
-    if acao == "volume":
-        if "nivel" in c:
-            _tecla(_MENOS, 50)                       # zera e sobe até o ponto certo
-            _tecla(_MAIS, round(c["nivel"] / 2))
-            return f"Volume em {c['nivel']}."
-        _tecla(_MAIS if c["passo"] > 0 else _MENOS, abs(c["passo"]) // 2)
-        return ""
+    if acao in ("mudo", "volume"):
+        try:
+            if acao == "mudo":
+                return "Sem som." if _mixer(lambda ler, mudar, mudo: mudo()) else "Som ligado."
+            ficou = _mixer(lambda ler, mudar, mudo: mudar(c["nivel"] if "nivel" in c else ler() + c["passo"]))
+            return f"Volume em {ficou}."
+        except Exception:  # noqa: BLE001 - sem saída de som, por exemplo
+            return "Não consegui mexer no volume."
     nome = c["nome"]
     try:
         if nome in DO_WINDOWS:

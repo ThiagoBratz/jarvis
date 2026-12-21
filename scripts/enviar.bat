@@ -5,7 +5,7 @@ set PYTHONUTF8=1
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0.."
 set MSG=%~1
-if "%MSG%"=="" set MSG=Ajustes finais antes da publicacao: card do Spotify centralizado e icone redondo da Alexa
+if "%MSG%"=="" set MSG=Ajustes: Hey Jarvis seguido, volume pela voz e clique no orbe abre o microfone
 "%LOCALAPPDATA%\OpenJarvis\src\.venv\Scripts\python.exe" scripts\etapa5.py --enviar "%MSG%"
 if errorlevel 1 goto fim
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\reiniciar-jarvis.ps1 -Escondido

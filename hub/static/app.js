@@ -19,7 +19,7 @@ function saudacao() {
 }
 
 const setEstado = (texto) => { $("estado").textContent = texto; };
-const estadoParado = () => setEstado("clique no orbe ou espaço para o briefing · M para falar");
+const estadoParado = () => setEstado("clique no orbe ou diga “Hey Jarvis” para falar");
 
 function mostrarCard(id, ...conteudo) {
   const card = $(id);
@@ -382,8 +382,11 @@ function falar(texto, id) {
       if (voz) u.voice = voz;
       u.rate = 1.05;
       u.onboundary = () => Orbe.pulsar();
-      u.onend = () => { i++; proxima(); };
-      u.onerror = () => { i++; proxima(); };
+      // Às vezes o Edge não avisa que terminou a frase: um limite de tempo segue em frente
+      let passou = false;
+      const seguir = () => { if (passou) return; passou = true; clearTimeout(limite); i++; proxima(); };
+      const limite = setTimeout(() => { speechSynthesis.cancel(); seguir(); }, 6000 + lista[i].length * 130);
+      u.onend = u.onerror = seguir;
       $("fala").textContent = lista[i];
       speechSynthesis.speak(u);
     };
@@ -548,6 +551,11 @@ function reamostrar(audio, de, para) {
   return saida;
 }
 
+// Avisa o Hub: o "Hey Jarvis" só volta a escutar depois que a tela solta o microfone
+function microfoneLivre(motivo) {
+  api("/api/despertar/livre", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }) }).catch(() => {});
+}
+
 async function ouvir() {
   if (gravacao) return gravacao.terminar();          // M de novo = "terminei de falar"
   pararTudo({ fecharCena: false });
@@ -558,9 +566,10 @@ async function ouvir() {
     fluxo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch (erro) {
     Orbe.estado = "parado";
+    microfoneLivre(`microfone não abriu (${erro.name})`);
     return setEstado(mensagemMicrofone(erro));
   }
-  if (id !== roteiroAtual) { fluxo.getTracks().forEach((t) => t.stop()); return; }
+  if (id !== roteiroAtual) { fluxo.getTracks().forEach((t) => t.stop()); microfoneLivre("desistiu de gravar"); return; }
 
   // Tenta gravar direto em 16 kHz; se o navegador não deixar, grava normal e converte no fim
   let ctx, fonte;
@@ -578,26 +587,41 @@ async function ouvir() {
   const inicio = performance.now();
   let ruido = 0.01, falou = false, ultimaVoz = 0, fim = null;
 
-  const encerrar = () => {
+  const encerrar = (motivo) => {
+    if (gravacao?.id !== id) return false;       // já encerrou
+    clearInterval(vigia);
+    no.onaudioprocess = null;
     no.disconnect(); fonte.disconnect();
     fluxo.getTracks().forEach((t) => t.stop());
     ctx.close().catch(() => {});
     gravacao = null;
+    microfoneLivre(motivo);
+    return true;
   };
   const resultado = new Promise((resolve) => { fim = resolve; });
   gravacao = {
-    terminar: () => { encerrar(); fim("terminou"); },
-    cancelar: () => { encerrar(); fim("cancelado"); },
+    id,
+    terminar: (motivo = "gravação terminou") => { if (encerrar(motivo)) fim("terminou"); },
+    cancelar: () => { if (encerrar("gravação cancelada")) fim("cancelado"); },
   };
+  // Vigia: se o som não chegar (microfone preso, áudio suspenso), não fica aberto para sempre
+  let ultimoSom = inicio;
+  const vigia = setInterval(() => {
+    const agora = performance.now();
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    if (agora - ultimoSom > 3000) gravacao?.terminar(`sem som do microfone (áudio ${ctx.state})`);
+    else if (agora - inicio > VOZ.maximo + 2000) gravacao?.terminar("tempo máximo");
+  }, 500);
 
   no.onaudioprocess = (ev) => {
     const dados = ev.inputBuffer.getChannelData(0);
+    ultimoSom = performance.now();
     partes.push(new Float32Array(dados));
     let soma = 0;
     for (let i = 0; i < dados.length; i++) soma += dados[i] * dados[i];
     const nivel = Math.sqrt(soma / dados.length);
     const agora = performance.now() - inicio;
-    if (agora < 400) { ruido = Math.max(ruido, nivel); return; }   // mede o barulho do ambiente
+    if (agora < 400) { ruido = Math.min(0.025, Math.max(ruido, nivel)); return; }   // barulho do ambiente (com teto: você pode já estar falando)
     const limiar = Math.max(0.02, ruido * 2.5);
     Orbe.ouvir(Math.min(1, nivel / (limiar * 3)));
     if (nivel > limiar) { falou = true; ultimaVoz = agora; }
@@ -735,7 +759,7 @@ async function verEventos() {
   try { ({ eventos } = await api("/api/eventos?esperar=2")); } catch { return; }  // Hub fora do ar: tenta de novo
   for (const e of eventos) {
     if (e.tipo === "bom_dia") { briefing(); continue; }
-    if (e.tipo === "despertar") { if (!gravacao) { speechSynthesis.cancel(); Orbe.onda(); ouvir(); } continue; }
+    if (e.tipo === "despertar") { if (gravacao) gravacao.cancelar(); Orbe.onda(); ouvir(); continue; }
     if (e.tipo !== "cena") continue;
     clearTimeout(timerMudo);
     if (e.nome === "inicio") { pararTudo(); continue; }
@@ -833,7 +857,7 @@ document.addEventListener("keydown", (ev) => {
 });
 speechSynthesis.onvoiceschanged = () => escolherVoz();
 
-Orbe.iniciar($("orbe"), { aoClicar: () => briefing() });
+Orbe.iniciar($("orbe"), { aoClicar: () => ouvir() });
 atualizarRelogio();
 setInterval(atualizarRelogio, 1000);
 estadoParado();

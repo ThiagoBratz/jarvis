@@ -5,7 +5,7 @@
 // Interação com o mouse:
 //   passar por cima  -> as partículas fogem do cursor e o orbe "olha" para ele
 //   arrastar         -> gira a esfera (com inércia, como uma bola de verdade)
-//   clicar           -> onda de choque + o que estiver em aoClicar (o briefing)
+//   clicar           -> onda de choque + o que estiver em aoClicar (abrir o microfone)
 //   rodinha          -> expande / contrai a nuvem de partículas
 "use strict";
 
