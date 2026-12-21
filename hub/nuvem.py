@@ -52,9 +52,12 @@ def pedir(acao: str, timeout: float = 14, **dados) -> dict:
     try:
         resp = httpx.post(cfg["url"].rstrip("/") + "/api/jarvis", json={"acao": acao, **dados}, timeout=timeout,
                           headers={"Authorization": f"Bearer {cfg['token']}"})
-        corpo = resp.json()
-    except (httpx.HTTPError, ValueError) as erro:
+    except httpx.HTTPError as erro:
         raise SemNuvem(type(erro).__name__) from None
+    try:
+        corpo = resp.json()
+    except ValueError:        # página de erro da própria Vercel, não a resposta do JARVIS
+        raise SemNuvem(f"{resp.status_code} {resp.headers.get('x-vercel-error', 'resposta sem JSON')}") from None
     if resp.status_code != 200:
         raise SemNuvem(f"{resp.status_code}: {corpo.get('erro', '')}")
     return corpo

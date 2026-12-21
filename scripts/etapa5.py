@@ -283,23 +283,30 @@ def enviar() -> None:
         parar(f"a nuvem não aceitou a chave do PC ({erro}). Confira se o valor da Vercel foi salvo.")
     diz("Nuvem no ar e reconhecendo este PC.")
     for frase in ("que horas são", "responde só com a palavra pronto", "minhas tarefas"):
-        inicio = time.monotonic()
-        try:
-            nuvem.conversar(frase)
-            diz(f'  "{frase}" -> respondeu em {time.monotonic() - inicio:.1f} s')
-        except nuvem.SemNuvem as e:
-            diz(f'  "{frase}" -> FALHOU ({e})')
+        for tentativa in (1, 2, 3):      # logo depois de publicar, a troca de versão pode falhar um pedido
+            inicio = time.monotonic()
+            try:
+                nuvem.conversar(frase)
+                diz(f'  "{frase}" -> respondeu em {time.monotonic() - inicio:.1f} s')
+                break
+            except nuvem.SemNuvem as e:
+                diz(f'  "{frase}" -> tentativa {tentativa} falhou ({e})')
+                time.sleep(5)
 
 
 # ----------------------------------------------------------- 7. PC e fim
 def ligar() -> None:
     titulo("7 de 7: ligar o JARVIS novo")
-    rodar("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/reiniciar-jarvis.ps1", "-Escondido")
+    # Sem capturar a saída: o Hub nasce deste PowerShell, herda o "cano" da saída e
+    # este assistente ficaria esperando para sempre o Hub fechar.
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/reiniciar-jarvis.ps1", "-Escondido"],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)
     # o ícone da bandeja também mudou: fecha o antigo e abre o novo
     rodar("powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*.exe' -and "
           "$_.CommandLine -match '-m hub\\.bandeja' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     subprocess.Popen([str(pythonw if pythonw.exists() else sys.executable), "-m", "hub.bandeja", "--abrir"], cwd=RAIZ,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     import httpx
     estado = {}
