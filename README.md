@@ -5,7 +5,7 @@ mesma memória no iPhone, no PC e na Alexa**: o que eu conto para um, os outros
 lembram. Ele mexe na agenda e nas tarefas, pesquisa, faz o briefing do dia com um
 orbe animado no monitor e continua funcionando **com o PC desligado**.
 
-> 🚧 Etapa 5 em teste. Depois vem a publicação (vídeo e post).
+> ✅ Etapas 1, 2, 3 e 5 concluídas. Agora vem a publicação (vídeo e post).
 > Veja o [roadmap](#-roadmap).
 
 ## 🧱 Construído sobre o OpenJarvis
@@ -96,7 +96,7 @@ banco no Neon, dar acesso à agenda e colar as chaves na Vercel. Testes do cére
 - [x] **Etapa 3.1: Tela.** Cenas com mapa de satélite, e-mail, modo conversa, voz local (Whisper)
 - [x] **Etapa 3.2: Alexa na nuvem.** Vercel + Gemini: funciona com o PC desligado
 - [x] **Etapa 3.3: Extras.** Orbe interativo, agenda com escrita, Notion, Spotify e ícone na bandeja
-- [ ] **Etapa 5: Agente pessoal.** Memória compartilhada, app no iPhone, "Hey Jarvis" e especialistas
+- [x] **Etapa 5: Agente pessoal.** Memória compartilhada, app no iPhone, "Hey Jarvis" e especialistas
 - [ ] **Etapa 4: Publicar.** Vídeo de demonstração e documentação final
 - [ ] **Etapa 6: V2.** Versão física com ESP32, controle do computador e avisos proativos
 

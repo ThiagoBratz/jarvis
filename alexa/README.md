@@ -25,7 +25,7 @@ Na Etapa 3 ela rodava no PC, pelo túnel; essa rota (`POST /alexa` na porta 8081
 
 ## Ícone (o orbe no Echo Spot)
 
-O Echo Spot (2024) não aceita telas próprias de skill (APL): durante a conversa ele mostra o **ícone** e o nome da skill, e o título do card. Por isso o ícone da skill é o orbe: `icone-512.png` e `icone-108.png` (Developer Console → Distribution → Skill Preview → ícones pequeno e grande).
+O Echo Spot (2024) não aceita telas próprias de skill (APL): durante a conversa ele mostra o **ícone** e o nome da skill, e o título do card. Por isso o ícone da skill é o orbe: `icone-512.png` e `icone-108.png` (Developer Console → Distribution → Skill Preview → ícones pequeno e grande). Os cantos são transparentes, para a imagem ser só o círculo do orbe, sem quadrado em volta.
 
 ## "Alexa, abre o Jarvis"
 

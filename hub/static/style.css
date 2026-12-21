@@ -510,6 +510,9 @@ body[data-cena="saudacao"] .orbe-caixa { left: calc(50% + min(39vw, 750px) - 4vw
    card ocupa 1/3 da coluna (as 3 "linhas" ficam alinhadas dos dois lados) */
 .coluna > .card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .coluna > .card > .conteudo { flex: 1; min-height: 0; overflow: hidden; }
+/* Spotify: capa, texto e controles no meio do card */
+#card-musica > .conteudo { display: flex; flex-direction: column; justify-content: center; }
+#card-musica .musica { justify-content: center; }
 /* Topo: relógio e dia com o mesmo tamanho e a mesma linha de base */
 .hora, .calendario b { font-size: clamp(2.8rem, 7vh, 5rem); line-height: 1; }
 .hora { align-items: flex-start; }

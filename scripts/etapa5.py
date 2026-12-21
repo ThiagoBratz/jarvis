@@ -247,7 +247,13 @@ def valores_secretos() -> list[str]:
     return [a for a in achados if not a.startswith(("https://oauth2.googleapis", "https://accounts.google", "https://www.googleapis"))]
 
 
-def enviar() -> None:
+MENSAGEM = ("Etapa 5: agente pessoal com memoria compartilhada",
+            "Cerebro unico na nuvem (Gemini com ferramentas) para iPhone, Alexa e PC, memoria em PostgreSQL (Neon), "
+            "coordenador e especialistas com confirmacao antes de apagar, app PWA com login por codigo, Atalho da Siri, "
+            "Hey Jarvis no PC, comandos do computador e qwen local como reserva.")
+
+
+def enviar(mensagem: tuple = MENSAGEM) -> None:
     titulo("6 de 7: GitHub e publicação")
     rodar("git", "add", "-A")
     nomes = rodar("git", "diff", "--cached", "--name-only").stdout.split("\n")
@@ -258,10 +264,7 @@ def enviar() -> None:
         rodar("git", "reset")
         parar(f"tinha segredo no commit e eu bloqueei o envio. Arquivos: {ruins or 'uma chave dentro do código'}")
     if any(nomes):
-        r = rodar("git", "commit", "-m", "Etapa 5: agente pessoal com memoria compartilhada", "-m",
-                  "Cerebro unico na nuvem (Gemini com ferramentas) para iPhone, Alexa e PC, memoria em PostgreSQL (Neon), "
-                  "coordenador e especialistas com confirmacao antes de apagar, app PWA com login por codigo, Atalho da Siri, "
-                  "Hey Jarvis no PC, comandos do computador e qwen local como reserva.")
+        r = rodar("git", "commit", *[x for texto in mensagem for x in ("-m", texto)])
         if r.returncode:
             parar("o commit falhou:\n" + (r.stdout + r.stderr)[-600:])
     r = rodar("git", "push")
@@ -340,6 +343,10 @@ def ligar() -> None:
 
 
 if __name__ == "__main__":
+    if "--enviar" in sys.argv:       # scripts/enviar.bat: só GitHub + publicação, com a mesma trava de segredos
+        enviar((sys.argv[sys.argv.index("--enviar") + 1],))
+        diz("\nFIM")
+        sys.exit(0)
     try:
         for passo in (instalar, memoria, agenda, testes, vercel, enviar, ligar):
             passo()
