@@ -26,7 +26,8 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from openjarvis.core.paths import get_config_dir
 
-from hub import agenda_texto, comandos, comandos_pc, correio, eventos, frases, google_agenda, ia, musica, notion_tarefas, voz
+from hub import (agenda_texto, comandos, comandos_pc, computador, correio, despertar, eventos, frases, google_agenda, ia,
+                 musica, notion_tarefas, nuvem, voz)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -596,10 +597,26 @@ _trava_comando = asyncio.Lock()
 @app.post("/api/comando")
 async def comando(pedido: dict) -> dict:
     texto = str(pedido.get("texto", "")).strip()[:300]
-    pc = comandos_pc.classificar(texto)
+    resposta = await _entender(texto)
+    if resposta["acao"] not in ("pergunta", "vazio", "parar", "inicio"):   # a pergunta a nuvem já guarda
+        nuvem.anotar(texto, resposta.get("fala") or MOSTREI.get(resposta["acao"], "Feito."))
+    return resposta
+
+
+# O que entra na memória quando é a TELA que monta a fala
+MOSTREI = {"clima": "Mostrei o clima.", "agenda": "Mostrei a agenda.", "noticias": "Mostrei as notícias.",
+           "email": "Mostrei os e-mails.", "briefing": "Fiz o briefing do dia.", "tarefas": "Mostrei as tarefas."}
+
+
+async def _entender(texto: str) -> dict:
+    do_pc = computador.classificar(texto)
+    if do_pc:
+        return {"acao": "computador", "texto": texto, "fala": await asyncio.to_thread(computador.executar, do_pc)}
+    memoria = comandos.sobre_memoria(texto)      # "lembra que...", "sim", "não": só a nuvem resolve
+    pc = None if memoria else comandos_pc.classificar(texto)
     if pc:
         return await _comando_pc(texto, pc)
-    acao = comandos.classificar(texto)
+    acao = "pergunta" if memoria else comandos.classificar(texto)
     resposta = {"acao": acao, "texto": texto, "dia": comandos.dia_pedido(texto)}
     # Hora e data vêm do relógio do PC, nunca da IA
     if acao == "hora":
@@ -618,7 +635,10 @@ async def comando(pedido: dict) -> dict:
             raise HTTPException(409, "Ainda tô pensando na pergunta anterior")
         async with _trava_comando:
             try:
-                resposta["resposta"] = await asyncio.wait_for(asyncio.to_thread(ia.responder_pergunta, texto), 90)
+                r = await asyncio.wait_for(asyncio.to_thread(ia.conversar, texto), 100)
+                resposta.update(resposta=r["fala"], confirmar=r.get("confirmar", False), atualizar=r.get("atualizar", ""), origem=r["origem"])
+                if r.get("atualizar") == "agenda":
+                    _cache.pop("agenda", None)
             except Exception as erro:  # noqa: BLE001
                 raise HTTPException(500, f"Deu erro na IA (o Ollama está ligado?): {type(erro).__name__}") from None
     return resposta
@@ -695,8 +715,25 @@ async def ouvir(request: Request) -> dict:
 # --------------------------------------------------------------- recados
 # A tela pergunta aqui a cada 2 s se tem recado (ex.: "bom dia" vindo da Alexa).
 @app.get("/api/eventos")
-async def eventos_da_tela() -> dict:
-    return {"eventos": eventos.consumir()}
+async def eventos_da_tela(esperar: float = 0) -> dict:
+    """Com ?esperar=N, segura a resposta por até N segundos até chegar um recado:
+    o "Hey Jarvis" acende a tela na hora, sem a tela perguntar o tempo todo."""
+    prazo = time.monotonic() + min(max(esperar, 0), 5)
+    recados = eventos.consumir()
+    while not recados and time.monotonic() < prazo:
+        await asyncio.sleep(0.1)
+        recados = eventos.consumir()
+    return {"eventos": recados}
+
+
+@app.get("/api/despertar")
+async def ver_despertar() -> dict:
+    return {**despertar.config(), **despertar.estado}
+
+
+@app.post("/api/despertar")
+async def mudar_despertar(pedido: dict) -> dict:
+    return despertar.ligar(bool(pedido.get("ligado")))
 
 
 # Ícone da bandeja ("Briefing agora") e atalhos: pede o briefing para a tela
@@ -708,7 +745,8 @@ async def pedir_briefing() -> dict:
 
 @app.get("/api/status")
 async def status() -> dict:
-    return {"ok": True, "config_dir": str(CONFIG_DIR), "voz_local": voz.disponivel()}
+    return {"ok": True, "config_dir": str(CONFIG_DIR), "voz_local": voz.disponivel(),
+            "nuvem": nuvem.configurada(), "despertar": despertar.estado["ouvindo"]}
 
 
 # A página fica por último, para não "engolir" as rotas /api.

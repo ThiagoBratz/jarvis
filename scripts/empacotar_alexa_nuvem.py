@@ -14,6 +14,7 @@ Uso:  scripts\\empacotar-alexa-nuvem.bat (ou preparar-etapa32.bat)
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -21,6 +22,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import unquote
 
 RAIZ = Path(__file__).resolve().parent.parent
 CONECTORES = Path.home() / ".openjarvis" / "connectors"
@@ -154,6 +156,30 @@ def montar_segredos(testar_gemini: bool = True) -> tuple[dict, list[str]]:
     else:
         avisos.append("sem e-mail (email.json): a Alexa vai dizer que não está configurado")
 
+    # Etapa 5: cérebro único (memória, app do iPhone, agenda com escrita e Notion)
+    memoria = ler("memoria.json")
+    if str(memoria.get("url", "")).startswith(("postgres://", "postgresql://")):
+        s["memoria"] = {"url": memoria["url"]}
+    else:
+        avisos.append("sem memória (memoria.json): rode etapa5.bat")
+    token_pc = str(ler("nuvem.json").get("token", ""))
+    if token_pc:                               # na nuvem fica só o hash, nunca a chave do PC
+        s["nuvem"] = {"pc_hash": hashlib.sha256(token_pc.encode()).hexdigest()}
+    servico = ler("google_servico.json")
+    if servico.get("private_key"):
+        achou = re.search(r"/calendar/ical/([^/]+)/", str(agenda.get("ics_url", "")))
+        calendario = agenda.get("calendar_id") or (unquote(achou.group(1)) if achou else "")
+        s["google"] = {"calendar_id": calendario, "servico": {k: servico[k] for k in ("client_email", "private_key")}}
+        if not calendario:
+            avisos.append("não achei o id da agenda no agenda.json")
+    else:
+        avisos.append("sem conta de serviço do Google: pelo celular e pela Alexa a agenda fica só para leitura")
+    notion = ler("notion.json")
+    if _preenchido(notion.get("token")):
+        s["notion"] = {k: notion[k] for k in ("token", "database_id") if k in notion}
+    else:
+        avisos.append("sem Notion (notion.json)")
+
     feeds = ler("news_rss.json") or json.loads((RAIZ / "config" / "news_rss.json").read_text(encoding="utf-8"))
     s["noticias"] = {"feeds": feeds.get("feeds", [])}
     return s, avisos
@@ -171,7 +197,7 @@ def main() -> None:
     s, avisos = montar_segredos()
     destino = empacotar(s)
     print("\nConfigurado:")
-    for nome in ("clima", "agenda", "email", "noticias", "gemini"):
+    for nome in ("clima", "agenda", "email", "noticias", "gemini", "memoria", "nuvem", "google", "notion"):
         print(f"  {'OK ' if s.get(nome) else '-- '} {nome}")
     print(f"  {'OK ' if s['ponte']['url'] else '-- '} ponte com o monitor")
     for aviso in avisos:

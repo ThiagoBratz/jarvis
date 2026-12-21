@@ -103,6 +103,9 @@ def parte_1() -> None:
             return "Tem fatura do banco e curso novo."
         return "**A Mona Lisa** foi pintada por Leonardo da Vinci."
     gemini.perguntar = gemini_falso
+    # a pergunta livre passa pelo cérebro, que conversa com histórico e ferramentas
+    gemini.conversar = lambda cfg, sistema, mensagens, ferramentas, max_tokens=400, timeout=5.5: {
+        "texto": gemini_falso(cfg, mensagens[-1]["texto"]), "chamada": None}
 
     r = lf.lambda_handler(evento("LaunchRequest"))
     confere("abrir o Jarvis: modo conversa", r["response"]["shouldEndSession"] is False and r["sessionAttributes"]["conversa"])

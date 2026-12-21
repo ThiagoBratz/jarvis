@@ -5,3 +5,4 @@ recurring-ical-events>=3
 cryptography>=43
 certifi
 httpx
+psycopg[binary]>=3.2

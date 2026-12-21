@@ -22,7 +22,7 @@ def _n(texto: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
-VERBO_TOCAR = r"(?:toca|tocar|toque|bota|botar|coloca|colocar|coloque|poe|por|ponha|solta|soltar|manda)"
+VERBO_TOCAR = r"(?:toca|tocar|toque|bota|botar|coloca|colocar|coloque|poe|por(?! que\b)|ponha|solta|soltar|manda)"
 GENERICO = r"(?:uma |um |alguma |algum )?(?:musica|musicas|som|sonzinho|spotify|playlist|algo|alguma coisa|uma ai|ai)(?: ai| ae| pra mim| pra gente)?"
 
 

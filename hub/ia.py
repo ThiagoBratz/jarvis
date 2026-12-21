@@ -1,5 +1,9 @@
-"""IA local (Ollama, via OpenJarvis) compartilhada pela Alexa, pela voz da tela
-e pelo resumo dos e-mails.
+"""A IA do PC. Principal: Gemini. Reserva: a IA local (qwen no Ollama, via
+OpenJarvis), quando faltar internet, cota ou chave.
+
+- conversar(): perguntas da tela. Vai para o cérebro único na nuvem, que tem a
+  memória compartilhada com o iPhone e a Alexa
+- perguntar(): textos avulsos (resumo dos e-mails). Vai direto para o Gemini
 
 A GPU é pequena (GTX 1050 Ti, 4 GB), então só uma pergunta roda por vez: quem
 chegar depois espera na fila (_trava).
@@ -7,15 +11,42 @@ chegar depois espera na fila (_trava).
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 import re
+import sys
 import threading
+from pathlib import Path
 
+log = logging.getLogger("uvicorn.error")
+ARQ_GEMINI = Path(os.path.expanduser("~")) / ".openjarvis" / "connectors" / "gemini.json"
 _jarvis = None
 _trava = threading.Lock()
 
 
+def _gemini(prompt: str, max_tokens: int, temperatura: float) -> str:
+    pasta = str(Path(__file__).resolve().parent.parent / "alexa_nuvem" / "lambda")
+    if pasta not in sys.path:
+        sys.path.append(pasta)
+    import gemini
+
+    return gemini.perguntar(json.loads(ARQ_GEMINI.read_text(encoding="utf-8-sig")), prompt, max_tokens, temperatura, 12)
+
+
 def perguntar(prompt: str, max_tokens: int = 160, temperatura: float = 0.4) -> str:
-    """Manda o texto para a IA em modo direto (sem ferramentas) e devolve a resposta crua."""
+    """Texto entra, texto sai, sem ferramentas. Gemini primeiro; se não der, a IA local."""
+    try:
+        resposta = _gemini(prompt, max_tokens, temperatura)
+        if resposta:
+            return resposta
+    except Exception as erro:  # noqa: BLE001 - sem chave, sem internet, cota...
+        log.info("Gemini indisponível (%s): usando a IA local", type(erro).__name__)
+    return perguntar_local(prompt, max_tokens, temperatura)
+
+
+def perguntar_local(prompt: str, max_tokens: int = 160, temperatura: float = 0.4) -> str:
+    """Manda o texto para a IA local em modo direto (sem ferramentas) e devolve a resposta crua."""
     global _jarvis
     with _trava:
         if _jarvis is None:
@@ -49,5 +80,18 @@ PROMPT_PERGUNTA = (
 )
 
 
-def responder_pergunta(pergunta: str) -> str:
-    return limpar(perguntar(PROMPT_PERGUNTA.format(pergunta=pergunta))) or "Fiquei sem resposta pra essa."
+def conversar(texto: str) -> dict:
+    """Pergunta da tela. {"fala", "confirmar", "atualizar", "origem": "nuvem" | "local"}"""
+    from hub import nuvem
+
+    try:
+        return {**nuvem.conversar(texto), "origem": "nuvem"}
+    except nuvem.SemNuvem as erro:
+        log.info("Cérebro na nuvem indisponível (%s)", erro)
+    from hub import comandos
+
+    if comandos.sobre_memoria(texto):     # a IA local diria "vou lembrar" sem ter onde guardar
+        return {"fala": "Tô sem acesso à memória agora. Me fala de novo daqui a pouco.", "confirmar": False, "atualizar": "", "origem": "local"}
+    fala = limpar(perguntar(PROMPT_PERGUNTA.format(pergunta=texto))) or "Fiquei sem resposta pra essa."
+    nuvem.anotar(texto, fala)      # entra na memória quando a nuvem voltar
+    return {"fala": fala, "confirmar": False, "atualizar": "", "origem": "local"}

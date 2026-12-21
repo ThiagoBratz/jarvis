@@ -698,7 +698,22 @@ async function comando(texto) {
       await falar(r.fala, idR);
     }, { segurar: 5000 });
   }
+  // Mini-Pilot: volume, bloquear, abrir programa. Volume responde sem falar.
+  if (r.acao === "computador") {
+    Orbe.estado = "parado"; estadoParado();
+    if (r.fala) { avisar(r.fala); return executar(null, (idR) => falar(r.fala, idR), { segurar: 0 }); }
+    return;
+  }
   if (r.acao === "pergunta") {
+    if (r.atualizar === "agenda") carregarAgenda();
+    if (r.atualizar === "tarefas") carregarNotion();
+    if (r.confirmar) {   // "Quer que eu apague...?": responde na janela
+      pararTudo({ fecharCena: false });
+      falar(r.resposta, roteiroAtual).catch(() => {});
+      const sim = await janela({ titulo: r.resposta, sim: "Sim" });
+      speechSynthesis.cancel();
+      return comando(sim ? "sim" : "não");
+    }
     return executar(null, async (idR) => {
       Cenas.resposta(texto, r.resposta);
       await falar(r.resposta, idR);
@@ -709,16 +724,18 @@ async function comando(texto) {
 }
 
 // ------------------------------------------------- recados (ex.: Alexa)
-// A cada 2 s a tela pergunta ao Hub se tem recado.
+// A tela pergunta ao Hub se tem recado, e o Hub segura a resposta até chegar um.
+//  despertar -> ouviu "Hey Jarvis": abre o microfone
 //  bom_dia  -> briefing completo (com voz)
 //  chamado  -> "Alexa, chama o Jarvis": orbe em modo ouvindo
 //  cena     -> mostra a cena do que a Alexa está respondendo (sem voz, quem fala é ela)
 let timerMudo = null;
 async function verEventos() {
   let eventos = [];
-  try { ({ eventos } = await api("/api/eventos")); } catch { return; }  // Hub fora do ar: tenta de novo
+  try { ({ eventos } = await api("/api/eventos?esperar=2")); } catch { return; }  // Hub fora do ar: tenta de novo
   for (const e of eventos) {
     if (e.tipo === "bom_dia") { briefing(); continue; }
+    if (e.tipo === "despertar") { if (!gravacao) { speechSynthesis.cancel(); Orbe.onda(); ouvir(); } continue; }
     if (e.tipo !== "cena") continue;
     clearTimeout(timerMudo);
     if (e.nome === "inicio") { pararTudo(); continue; }
@@ -834,5 +851,10 @@ setInterval(carregarClima, 15 * 60 * 1000);
 setInterval(carregarAgenda, 5 * 60 * 1000);
 setInterval(carregarNoticias, 10 * 60 * 1000);
 setInterval(carregarEmail, 5 * 60 * 1000);
-verEventos();
-setInterval(verEventos, 2000);
+(async () => {
+  for (;;) {
+    const inicio = Date.now();
+    await verEventos().catch(() => {});
+    if (Date.now() - inicio < 300) await esperar(700);   // Hub fora do ar: não insiste sem parar
+  }
+})();

@@ -31,15 +31,21 @@ NOMES_FEITO = ("feito", "concluído", "concluido", "done", "complete")
 PRIORIDADE = {"high": 0, "alta": 0, "medium": 1, "média": 1, "media": 1, "low": 2, "baixa": 2}
 
 
+CFG_NUVEM: dict | None = None   # na Vercel não existe o arquivo: cerebro/especialistas.py preenche com os segredos
+
+
 class NaoConfigurado(Exception):
     pass
 
 
 def _cfg() -> dict:
-    try:
-        cfg = json.loads(ARQ.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        raise NaoConfigurado("notion.json não encontrado") from None
+    if CFG_NUVEM is not None:
+        cfg = CFG_NUVEM
+    else:
+        try:
+            cfg = json.loads(ARQ.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            raise NaoConfigurado("notion.json não encontrado") from None
     token = str(cfg.get("token", "")).strip()
     banco = re.sub(r"[^0-9a-fA-F]", "", str(cfg.get("database_id", "") or LISTA_PADRAO))[-32:]
     if not token or "COLE" in token.upper() or len(banco) != 32:

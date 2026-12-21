@@ -6,6 +6,11 @@ hub/tela.py
 hub/eventos.py
 hub/__main__.py
 hub/alexa.py
+hub/bandeja.py
+hub/musica.py
+hub/nuvem.py
+hub/despertar.py
+hub/computador.py
 Personas/
 config/
 scripts/

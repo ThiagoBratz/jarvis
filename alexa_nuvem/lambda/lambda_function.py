@@ -31,6 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as Atrasou  # no Python 3.10 ou antes não é o TimeoutError comum
 from datetime import date, datetime, timedelta
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +42,12 @@ os.environ["TZ"] = "<-03>3"
 if hasattr(time, "tzset"):  # não existe no Windows (nos testes do PC o fuso já é o local)
     time.tzset()
 
+sys.path.append(str(Path(__file__).resolve().parents[2]))   # raiz do repositório (hub/ e cerebro/)
+
 import fontes  # noqa: E402
 import gemini  # noqa: E402
 import ponte  # noqa: E402
+from cerebro import nucleo  # noqa: E402  (o cérebro único: memória e especialistas)
 from hub import comandos, correio, frases, ia  # noqa: E402  (os mesmos arquivos do Hub)
 
 log = logging.getLogger()
@@ -256,7 +260,13 @@ def bom_dia(intent: dict, evento: dict) -> dict:
     return resumo_do_dia(intent, evento, buscas, inicio)
 
 
-# --- pergunta livre (Gemini)
+# --- pergunta livre e pedidos (cerebro/nucleo.py: Gemini, memória e especialistas)
+# A Alexa entrega só o que vem DEPOIS da palavra de entrada ("marca {dentista
+# amanhã}"), então a palavra é recolocada na frente.
+PALAVRA_DO_PEDIDO = {
+    "MarcarIntent": "marca", "DesmarcarIntent": "desmarca", "TarefaIntent": "adiciona tarefa",
+    "LembrarIntent": "lembra que", "PesquisarIntent": "pesquisa", "EuIntent": "eu", "VoceIntent": "você",
+}
 PALAVRA_DA_PERGUNTA = {
     "PerguntaQuemIntent": "quem", "PerguntaOQueIntent": "o que", "PerguntaQualIntent": "qual",
     "PerguntaQuandoIntent": "quando", "PerguntaOndeIntent": "onde", "PerguntaComoIntent": "como",
@@ -265,13 +275,12 @@ PALAVRA_DA_PERGUNTA = {
 
 
 def _perguntar_ia(pergunta_feita: str):
-    prompt = ia.PROMPT_PERGUNTA.format(pergunta=pergunta_feita)
-    return _grupo.submit(gemini.perguntar, segredos().get("gemini", {}), prompt, 200, 0.4, LIMITE_IA)
+    return _grupo.submit(nucleo.conversar, segredos(), pergunta_feita, "alexa", LIMITE_IA)
 
 
 def _esperar_resposta(sessao: str, pergunta_feita: str, futuro) -> dict:
     try:
-        texto = futuro.result(timeout=LIMITE_IA)
+        r = futuro.result(timeout=LIMITE_IA)
     except Atrasou:
         _pendentes[sessao] = (pergunta_feita, futuro)
         corpo = resposta("Ainda tô pensando. Quer que eu fale quando terminar?", fim=False,
@@ -289,13 +298,25 @@ def _esperar_resposta(sessao: str, pergunta_feita: str, futuro) -> dict:
         log.warning("IA: %s", erro)
         return resposta("A IA não respondeu agora. Tenta de novo daqui a pouco.")
     _pendentes.pop(sessao, None)
-    texto = ia.limpar(texto) or "Fiquei sem resposta pra essa."
-    mostrar_no_monitor("resposta", pergunta=pergunta_feita, texto=texto)
+    texto = ia.limpar(r["fala"], 600)
+    if r.get("confirmar"):
+        corpo = resposta(texto, fim=False, reprompt="É só dizer sim ou não.", titulo="Confirma?")
+        corpo["sessionAttributes"] = {"confirmar": True}
+        return corpo
+    if r.get("cena"):
+        nome, dados = r["cena"]
+        mostrar_no_monitor(nome, **dados)
+    else:
+        mostrar_no_monitor("resposta", pergunta=pergunta_feita, texto=texto)
     return resposta(texto, titulo=pergunta_feita[:40])
 
 
 def pergunta(intent: dict, evento: dict) -> dict:
     texto = _valor_slot(intent, "pergunta")
+    pedido = PALAVRA_DO_PEDIDO.get(intent.get("name", ""))
+    if texto and pedido:
+        texto = f"{pedido} {texto}"
+        return _esperar_resposta(_id_sessao(evento), texto, _perguntar_ia(texto))
     palavra = PALAVRA_DA_PERGUNTA.get(intent.get("name", ""))
     if texto and palavra:
         texto = f"{palavra} {texto}"
@@ -317,21 +338,31 @@ def resposta_pendente(intent: dict, evento: dict) -> dict:
     if sessao in _pendentes:   # mesma Lambda: a resposta pode já estar pronta
         pergunta_feita, futuro = _pendentes[sessao]
         return _esperar_resposta(sessao, pergunta_feita, futuro)
-    pergunta_feita = ((evento.get("session") or {}).get("attributes") or {}).get("pendente")
+    atributos = (evento.get("session") or {}).get("attributes") or {}
+    if atributos.get("confirmar"):
+        return _esperar_resposta(sessao, "sim", _perguntar_ia("sim"))
+    pergunta_feita = atributos.get("pendente")
     if not pergunta_feita:
         return resposta("Não tenho nenhuma resposta esperando.")
+    # Outra cópia da função pode já ter terminado e guardado a resposta: não faz o pedido duas vezes
+    mem = nucleo.memoria(segredos())
+    pronta = _esperar(_grupo.submit(mem.resposta_recente, "alexa", pergunta_feita), 2.0) if mem.configurada else None
+    if pronta:
+        return resposta(ia.limpar(pronta, 600), titulo=pergunta_feita[:40])
     return _esperar_resposta(sessao, pergunta_feita, _perguntar_ia(pergunta_feita))
 
 
 def nao(intent: dict, evento: dict) -> dict:
     _pendentes.pop(_id_sessao(evento), None)
+    if ((evento.get("session") or {}).get("attributes") or {}).get("confirmar"):
+        return _esperar_resposta(_id_sessao(evento), "não", _perguntar_ia("não"))
     return resposta("Beleza.", card=False)
 
 
 def ajuda(intent: dict, evento: dict) -> dict:
     return resposta(
         "Você pode pedir: o que eu tenho hoje, como tá o tempo, meus e-mails, as notícias, "
-        "resumo do dia, bom dia, ou fazer uma pergunta começando com "
+        "marca um compromisso, adiciona tarefa, lembra que, ou fazer uma pergunta começando com "
         "quem, o que, qual, como ou me diz. O que vai ser?", fim=False, reprompt="O que você quer saber?")
 
 
@@ -354,7 +385,7 @@ INTENCOES = {
     "NoticiasIntent": noticias,
     "BomDiaIntent": bom_dia,
     "PerguntaIntent": pergunta,
-    **{nome: pergunta for nome in PALAVRA_DA_PERGUNTA},
+    **{nome: pergunta for nome in (*PALAVRA_DA_PERGUNTA, *PALAVRA_DO_PEDIDO)},
     "RespostaPendenteIntent": resposta_pendente,
     "AMAZON.YesIntent": resposta_pendente,
     "AMAZON.NoIntent": nao,
@@ -365,7 +396,13 @@ INTENCOES = {
     "AMAZON.FallbackIntent": nao_entendi,
 }
 
-ENCERRAM = {"AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent", "AMAZON.NoIntent"}
+# Intenções prontas (sem cérebro): o que você pediu, para a memória compartilhada
+PEDIDO_FALADO = {
+    "AgendaIntent": "O que eu tenho na agenda?", "ClimaIntent": "Como tá o tempo?", "EmailIntent": "Tenho e-mail novo?",
+    "NoticiasIntent": "Quais são as notícias?", "ResumoIntent": "Me dá o resumo do dia.", "BomDiaIntent": "Bom dia!",
+}
+
+ENCERRAM = {"AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent"}
 
 
 def chamar_jarvis() -> dict:
@@ -387,6 +424,9 @@ def responder(evento: dict) -> dict:
         nome = intent.get("name")
         log.info("Alexa: %s", nome)
         corpo = INTENCOES.get(nome, nao_entendi)(intent, evento)
+        if nome in PEDIDO_FALADO:
+            fala = corpo["response"].get("outputSpeech", {}).get("text", "")
+            _recados.append(_grupo.submit(nucleo.anotar_depois, segredos(), "alexa", PEDIDO_FALADO[nome], fala))
         atributos = (evento.get("session") or {}).get("attributes") or {}
         if atributos.get("conversa") and nome not in ENCERRAM:
             corpo["response"]["shouldEndSession"] = False

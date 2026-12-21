@@ -12,6 +12,12 @@ criar e apagar, o JARVIS usa a API do Google Agenda com OAuth:
 Com isso configurado, o /api/agenda passa a ler pela API (atualiza na hora),
 e o link iCal continua servindo de reserva e para a Alexa na nuvem.
 
+Etapa 5: "conta de serviço". A autorização acima vence a cada 7 dias enquanto o
+app do Google Cloud estiver em modo teste. A conta de serviço é um "usuário
+robô": você compartilha a agenda com o e-mail dele e a chave não vence. Fica em
+~/.openjarvis/connectors/google_servico.json e, se existir, tem preferência. É
+ela que a nuvem usa (scripts\\etapa5.bat).
+
 Uso pela linha de comando (com o Python do venv do OpenJarvis):
     python -m hub.google_agenda --autorizar
     python -m hub.google_agenda --testar
@@ -40,9 +46,13 @@ import httpx
 PASTA = Path(os.path.expanduser("~")) / ".openjarvis" / "connectors"
 ARQ_CLIENTE = PASTA / "google_oauth.json"
 ARQ_TOKEN = PASTA / "google_token.json"
+ARQ_SERVICO = PASTA / "google_servico.json"
 ESCOPO = "https://www.googleapis.com/auth/calendar.events"
 API = "https://www.googleapis.com/calendar/v3"
 DIAS = 15
+
+
+CFG_NUVEM: dict | None = None   # na Vercel: {"servico": {...}, "calendar_id": "..."}, vindo dos segredos
 
 
 class NaoConfigurado(Exception):
@@ -66,14 +76,23 @@ def cliente_oauth() -> dict | None:
     return dados
 
 
+def conta_servico() -> dict | None:
+    dados = (CFG_NUVEM or {}).get("servico") if CFG_NUVEM is not None else _ler(ARQ_SERVICO)
+    return dados if dados and dados.get("client_email") and dados.get("private_key") else None
+
+
 def configurado() -> bool:
+    if conta_servico():
+        return True
+    if CFG_NUVEM is not None:
+        return False
     tok = _ler(ARQ_TOKEN) or {}
     return bool(cliente_oauth() and tok.get("refresh_token"))
 
 
 def id_da_agenda() -> str:
     """Usa a MESMA agenda do link iCal (o id está dentro do link). Sem link: a principal."""
-    cfg = _ler(PASTA / "agenda.json") or {}
+    cfg = CFG_NUVEM if CFG_NUVEM is not None else _ler(PASTA / "agenda.json") or {}
     if cfg.get("calendar_id"):
         return str(cfg["calendar_id"])
     achou = re.search(r"/calendar/ical/([^/]+)/", str(cfg.get("ics_url", "")))
@@ -82,11 +101,40 @@ def id_da_agenda() -> str:
 
 # --------------------------------------------------------------- token
 _trava = threading.Lock()
+_token_servico: dict = {}
+
+
+def _token_da_conta_de_servico(conta: dict) -> str:
+    """Assina um pedido com a chave privada do robô (JWT) e troca por um token de 1 hora."""
+    if _token_servico.get("expira", 0) > time.time() + 60:
+        return _token_servico["token"]
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    def b64(dado) -> bytes:
+        bruto = dado if isinstance(dado, bytes) else json.dumps(dado).encode()
+        return base64.urlsafe_b64encode(bruto).rstrip(b"=")
+
+    url, agora = "https://oauth2.googleapis.com/token", int(time.time())
+    corpo = b64({"alg": "RS256", "typ": "JWT"}) + b"." + b64(
+        {"iss": conta["client_email"], "scope": ESCOPO, "aud": url, "iat": agora, "exp": agora + 3600})
+    chave = serialization.load_pem_private_key(conta["private_key"].encode(), password=None)
+    assinatura = b64(chave.sign(corpo, padding.PKCS1v15(), hashes.SHA256()))
+    resp = httpx.post(url, data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                                 "assertion": (corpo + b"." + assinatura).decode()}, timeout=10)
+    if resp.status_code != 200:
+        raise NaoConfigurado("O Google recusou a conta de serviço (rode scripts\\etapa5.bat de novo)")
+    novo = resp.json()
+    _token_servico.update(token=novo["access_token"], expira=time.time() + int(novo.get("expires_in", 3600)))
+    return _token_servico["token"]
 
 
 def token_de_acesso() -> str:
     """Devolve um access_token válido, renovando pelo refresh_token quando vence."""
     with _trava:
+        conta = conta_servico()
+        if conta:
+            return _token_da_conta_de_servico(conta)
         cli, tok = cliente_oauth(), _ler(ARQ_TOKEN) or {}
         if not cli or not tok.get("refresh_token"):
             raise NaoConfigurado("Google Agenda sem autorização (rode scripts\\configurar-google-agenda.bat)")
@@ -107,7 +155,10 @@ def token_de_acesso() -> str:
 
 def _pedir(metodo: str, caminho: str, **kw) -> httpx.Response:
     resp = httpx.request(metodo, f"{API}{caminho}", headers={"Authorization": f"Bearer {token_de_acesso()}"}, timeout=20, **kw)
-    if resp.status_code == 401:   # token recusado: força renovar uma vez
+    if resp.status_code == 401 and conta_servico():
+        _token_servico.clear()
+        resp = httpx.request(metodo, f"{API}{caminho}", headers={"Authorization": f"Bearer {token_de_acesso()}"}, timeout=20, **kw)
+    elif resp.status_code == 401:   # token recusado: força renovar uma vez
         tok = _ler(ARQ_TOKEN) or {}
         tok["expira"] = 0
         ARQ_TOKEN.write_text(json.dumps(tok, indent=2), encoding="utf-8")

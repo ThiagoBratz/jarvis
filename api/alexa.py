@@ -41,12 +41,23 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - nome exigido pela Vercel
         self.end_headers()
         self.wfile.write(corpo)
 
+    def _descartar(self, tamanho: int) -> None:
+        """Lê e joga fora o corpo grande demais antes de responder. Sem isso, o
+        Windows derruba a conexão e quem mandou nem recebe o aviso de erro."""
+        resta = min(max(tamanho, 0), 6_000_000)
+        while resta > 0:
+            pedaco = self.rfile.read(min(resta, 65536))
+            if not pedaco:
+                break
+            resta -= len(pedaco)
+
     def do_GET(self) -> None:  # para conferir no navegador se está no ar (não mostra nada secreto)
         self._responder(200, {"jarvis": "online", "configurado": bool(nucleo.segredos())})
 
     def do_POST(self) -> None:
         tamanho = int(self.headers.get("Content-Length") or 0)
         if tamanho <= 0 or tamanho > TAMANHO_MAXIMO:
+            self._descartar(tamanho)
             return self._responder(413 if tamanho else 400, {"erro": "tamanho inválido"})
         corpo = self.rfile.read(tamanho)
         try:

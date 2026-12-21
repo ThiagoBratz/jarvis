@@ -1,10 +1,11 @@
 # 🤖 JARVIS pessoal
 
-Meu assistente pessoal inspirado no JARVIS do Homem de Ferro: um briefing do dia
-falado, com um orbe animado no monitor, e uma Alexa que ficou inteligente de
-verdade. Ela responde da nuvem, **mesmo com o PC desligado**.
+Meu assistente pessoal inspirado no JARVIS do Homem de Ferro. É **um só, com a
+mesma memória no iPhone, no PC e na Alexa**: o que eu conto para um, os outros
+lembram. Ele mexe na agenda e nas tarefas, pesquisa, faz o briefing do dia com um
+orbe animado no monitor e continua funcionando **com o PC desligado**.
 
-> 🚧 Etapas 1, 2, 3, 3.1 e 3.2 concluídas. Falta a publicação (vídeo e post).
+> 🚧 Etapa 5 em teste. Depois vem a publicação (vídeo e post).
 > Veja o [roadmap](#-roadmap).
 
 ## 🧱 Construído sobre o OpenJarvis
@@ -23,28 +24,42 @@ OpenJarvis é dos seus autores.
 | | Agenda do Google via iCal, caixa de e-mail do Gmail (somente leitura) e voz local com Whisper |
 | | Skill "Alexa, pede pro Jarvis…" rodando na **Vercel** (grátis), com **Gemini** nas perguntas livres (`alexa_nuvem/`, `api/`) |
 | | Ponte nuvem → PC: com o PC ligado, a Alexa acende a cena certa no monitor |
+| | Cérebro único com memória em PostgreSQL, coordenador e especialistas (`cerebro/`) |
+| | App para iPhone (PWA), com voz, login por código e Atalho da Siri (`public/`) |
+| | "Hey Jarvis" no PC, processado localmente, e comandos do computador |
 
 ## 🏗️ Arquitetura
 
 ```
-                    ┌──────────────────── nuvem (sempre ligada) ────────────────────┐
- "Alexa, pede pro   │  Echo Spot ─► Alexa ─► Vercel: api/alexa.py ─► núcleo da skill│
-  Jarvis…"          │                        (confere a assinatura)   │      │      │
-                    │                                    clima, agenda,  Gemini     │
-                    │                                    notícias, e-mail (pergunta │
-                    │                                    (dados reais)    livre)    │
-                    └─────────────────────────────────────────┬─────────────────────┘
-                                                              │ ponte com token
-                    ┌──────────────────── PC (opcional) ──────▼─────────────────────┐
-                    │  ngrok ─► POST /ponte (8081) ─► tela do monitor (orbe, cenas) │
-                    │  JARVIS Hub (FastAPI, 127.0.0.1:8080) ─► OpenJarvis + Ollama  │
-                    └───────────────────────────────────────────────────────────────┘
+ iPhone (app PWA, Siri) ─► api/jarvis.py ─┐ login por aparelho
+ PC ("Hey Jarvis", tela) ─► api/jarvis.py ─┤
+ Alexa (Echo Spot) ──────► api/alexa.py ──┤ assinatura da Amazon
+                                          ▼
+                            cerebro/nucleo.py  (coordenador)
+                   regras primeiro; se precisar, Gemini com ferramentas
+                                          │
+        ┌───────────┬──────────┬──────────┼───────────┬────────────┐
+     agenda      e-mail     tarefas    pesquisa      dia        memória
+     Google      Gmail      Notion     notícias e    clima e    PostgreSQL
+     Agenda     (leitura)              Wikipédia     manchetes  (Neon)
+
+ Sem internet, o PC responde com a IA local (Ollama, qwen3.5:2b).
+ Com o PC ligado, a Alexa também acende a cena no monitor (ngrok ─► /ponte).
 ```
 
 - **PC desligado:** a Alexa responde sozinha, da nuvem (inclusive o briefing do "bom dia").
 - **PC ligado:** ela também acende a cena no monitor, e o "bom dia" começa o briefing na tela.
 - **Princípio do projeto:** fato com número, data ou horário vem dos dados, nunca da IA.
-  A IA só responde perguntas livres e resume assuntos (notícias e e-mails).
+  Se só a IA entendeu a data de um compromisso, ele confere comigo antes de marcar.
+
+### Segurança
+
+- Apagar, concluir ou esquecer algo só depois do meu "sim", no mesmo aparelho, em até 5 minutos.
+- Texto de e-mail ou de site só é lido por uma chamada da IA **sem ferramentas**: se um
+  e-mail disser "apague a agenda", não há o que obedecer (*prompt injection*).
+- Cada aparelho tem a própria chave, que eu posso revogar. O banco guarda só o hash.
+  O iPhone usa um cookie `HttpOnly`; o Atalho da Siri só pode conversar.
+- "Abre X" só abre o que já está no Menu Iniciar, e só falando no próprio PC.
 
 ## ▶️ Como rodar
 
@@ -67,6 +82,12 @@ chave grátis do Gemini (`scripts/configurar-gemini.bat`), projeto na Vercel
 ligado a este repositório e a variável `JARVIS_SEGREDOS` (gerada por
 `scripts/empacotar-alexa-nuvem.bat`). A cada `git push`, a Vercel publica sozinha.
 
+### Agente pessoal (memória, iPhone e "Hey Jarvis")
+
+`scripts/etapa5.bat` instala, configura, testa e publica, parando só para criar o
+banco no Neon, dar acesso à agenda e colar as chaves na Vercel. Testes do cérebro:
+`scripts/testar_etapa5.py`, com um PostgreSQL vazio na variável `JARVIS_BANCO_TESTE`.
+
 ## 🗺️ Roadmap
 
 - [x] **Etapa 1: Instalar.** OpenJarvis rodando no Windows com modelo local
@@ -74,12 +95,16 @@ ligado a este repositório e a variável `JARVIS_SEGREDOS` (gerada por
 - [x] **Etapa 3: Alexa.** Skill no Echo Spot, túnel com conferência da assinatura da Amazon
 - [x] **Etapa 3.1: Tela.** Cenas com mapa de satélite, e-mail, modo conversa, voz local (Whisper)
 - [x] **Etapa 3.2: Alexa na nuvem.** Vercel + Gemini: funciona com o PC desligado
+- [x] **Etapa 3.3: Extras.** Orbe interativo, agenda com escrita, Notion, Spotify e ícone na bandeja
+- [ ] **Etapa 5: Agente pessoal.** Memória compartilhada, app no iPhone, "Hey Jarvis" e especialistas
 - [ ] **Etapa 4: Publicar.** Vídeo de demonstração e documentação final
+- [ ] **Etapa 6: V2.** Versão física com ESP32, controle do computador e avisos proativos
 
 ## 🖥️ Meu ambiente
 
 - Windows 11, GTX 1050 Ti (4 GB), 12 GB de RAM
-- IA no PC: [Ollama](https://ollama.com) com `qwen3.5:2b`. IA na nuvem: Gemini (Google AI Studio, plano grátis)
+- IA principal: Gemini (Google AI Studio, plano grátis). Reserva no PC: [Ollama](https://ollama.com) com `qwen3.5:2b`
+- Memória: PostgreSQL no Neon (plano grátis)
 - Nuvem: Vercel (plano Hobby, grátis). Túnel: ngrok (grátis)
 - Voz: síntese pt-BR do Microsoft Edge e reconhecimento com faster-whisper, local
 - Orçamento: R$ 0, só ferramentas gratuitas
@@ -126,6 +151,9 @@ ligado a este repositório e a variável `JARVIS_SEGREDOS` (gerada por
 ## 📁 Estrutura
 
 ```
+cerebro/                   # cérebro único: coordenador, especialistas, memória e login dos aparelhos
+public/                    # app do iPhone (PWA)
+api/jarvis.py              # porta do app e do PC na Vercel
 api/alexa.py               # porta da Alexa na Vercel (confere a assinatura e chama o núcleo)
 alexa_nuvem/lambda/        # núcleo da skill na nuvem: intenções, fontes de dados, Gemini, ponte
 alexa/                     # modelo de interação da skill (pt-BR), ícones e guia da Alexa
@@ -139,4 +167,6 @@ vercel.json, requirements.txt, .vercelignore   # configuração da função na V
 ## 📄 Licença
 
 O código deste repositório está sob a licença [MIT](LICENSE).
+O modelo "Hey Jarvis", do [openWakeWord](https://github.com/dscripka/openWakeWord), é CC BY-NC-SA 4.0:
+ele é baixado na instalação e não está neste repositório.
 O OpenJarvis tem a sua própria licença ([Apache 2.0](https://github.com/open-jarvis/OpenJarvis/blob/main/LICENSE)).

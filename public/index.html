@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Jarvis</title>
+  <meta name="description" content="JARVIS pessoal do Thiago Bratz">
+  <meta name="theme-color" content="#02060d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icone-180.png">
+  <link rel="icon" href="/icone-192.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-orbe="parado">
+  <!-- Conectar o aparelho (só na primeira vez) -->
+  <main id="entrada" class="entrada" hidden>
+    <h1>Conectar este aparelho</h1>
+    <p>No PC, clique com o botão direito no ícone do Jarvis, perto do relógio, e escolha <b>Conectar celular</b>. Digite aqui o código que aparecer.</p>
+    <form id="form-entrar">
+      <label for="codigo">Código</label>
+      <input id="codigo" name="codigo" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-2345" required>
+      <p id="erro-entrar" class="erro" role="alert"></p>
+      <button class="primario">Conectar</button>
+    </form>
+    <p id="dica-instalar" class="dica" hidden>Antes de conectar, instale o app: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>. Abra o Jarvis pelo ícone novo e conecte por lá.</p>
+  </main>
+
+  <!-- Conversa -->
+  <div id="app" class="app" hidden>
+    <header>
+      <button id="abrir-memoria" class="icone" aria-label="Memória e ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <button id="voz" class="icone" aria-pressed="true" aria-label="Resposta em voz alta"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="ondas" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="corte" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
+    </header>
+    <div class="orbe-caixa"><canvas id="orbe" role="button" aria-label="Falar com o Jarvis"></canvas></div>
+    <p id="estado" class="estado" aria-live="polite"></p>
+    <section id="conversa" class="conversa" aria-label="Conversa"></section>
+    <nav id="atalhos" class="atalhos" aria-label="Atalhos">
+      <button data-texto="Me dá o resumo do dia">Resumo do dia</button>
+      <button data-texto="O que eu tenho hoje?">Agenda</button>
+      <button data-texto="Minhas tarefas">Tarefas</button>
+      <button data-texto="Tenho e-mail novo?">E-mails</button>
+      <button data-texto="Como tá o tempo?">Clima</button>
+      <button data-texto="Quais são as notícias?">Notícias</button>
+    </nav>
+    <form id="form-falar" class="barra">
+      <input id="texto" enterkeyhint="send" autocomplete="off" placeholder="Fala com o Jarvis" aria-label="Mensagem">
+      <button id="enviar" class="redondo" aria-label="Enviar" hidden><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+      <button id="microfone" type="button" class="redondo" aria-label="Falar"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button>
+    </form>
+  </div>
+
+  <!-- Memória e ajustes -->
+  <dialog id="memoria" class="folha">
+    <div class="folha-topo"><h2>Memória</h2><button id="fechar-memoria" class="icone" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="folha-corpo">
+      <section><h3>O que eu sei sobre você</h3><ul id="lista-fatos"></ul></section>
+      <section><h3>O que eu fiz</h3><ul id="lista-registro"></ul></section>
+      <section><h3>Aparelhos conectados</h3><ul id="lista-aparelhos"></ul></section>
+      <section>
+        <h3>Falar pela Siri</h3>
+        <p>Crie a chave e siga os passos para montar o atalho.</p>
+        <button id="criar-siri">Criar chave da Siri</button>
+        <div id="siri" hidden>
+          <p>Guarde agora: a chave só aparece esta vez.</p>
+          <output id="chave-siri"></output>
+          <button id="copiar-siri">Copiar chave</button>
+          <ol>
+            <li>No app <b>Atalhos</b>, crie um atalho chamado <b>Jarvis</b>.</li>
+            <li>Adicione <b>Ditar Texto</b>, em português.</li>
+            <li>Adicione <b>Obter Conteúdo de URL</b> com o endereço <code id="url-siri"></code>, método <b>POST</b>.</li>
+            <li>Em Cabeçalhos: <code>Authorization</code> com o valor <code>Bearer</code>, um espaço e a chave.</li>
+            <li>Em Corpo, JSON: <code>acao</code> com <code>conversar</code>, e <code>texto</code> com a variável <b>Texto Ditado</b>.</li>
+            <li>Adicione <b>Obter Valor do Dicionário</b> para a chave <code>fala</code>.</li>
+            <li>Adicione <b>Falar Texto</b>.</li>
+          </ol>
+          <p>Depois é só dizer: “E aí Siri, Jarvis”.</p>
+        </div>
+      </section>
+      <section><h3>Apagar</h3><button id="apagar-conversas" class="perigo">Apagar todas as conversas</button><button id="sair" class="perigo">Desconectar este aparelho</button></section>
+    </div>
+  </dialog>
+  <script src="/orbe.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

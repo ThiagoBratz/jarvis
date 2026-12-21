@@ -39,6 +39,14 @@ REGRAS: list[tuple[str, re.Pattern]] = [
 ]
 
 
+def sobre_memoria(texto: str) -> bool:
+    """"lembra que...", "esquece que...", "o que você sabe sobre mim" e o "sim"/"não" de uma confirmação."""
+    t = _normalizar(texto)
+    return bool(re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
+                or re.search(r"\b(sabe|lembra) (sobre|de) mim\b", t)
+                or re.fullmatch(r"sim|nao|pode|pode sim|confirma|confirmo|isso|claro|melhor nao|deixa pra la", t))
+
+
 def classificar(texto: str) -> str:
     normal = _normalizar(texto)
     if not normal:

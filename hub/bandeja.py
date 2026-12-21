@@ -117,6 +117,22 @@ def desligar(icone=None, _item=None) -> None:
     avisar(icone, "JARVIS desligado. Clique no ícone para ligar de novo.")
 
 
+def ouvindo_chamado(_item=None) -> bool:
+    from hub import despertar
+    return despertar.config()["ligado"]
+
+
+def alternar_chamado(icone=None, _item=None) -> None:
+    from hub import despertar
+    cfg = despertar.ligar(not despertar.config()["ligado"])
+    avisar(icone, 'Pode chamar: "Hey Jarvis"' if cfg["ligado"] else "Parei de ouvir o microfone.")
+
+
+def conectar_celular(icone=None, _item=None) -> None:
+    subprocess.Popen(["cmd", "/c", str(PASTA_REPO / "scripts" / "conectar-celular.bat")], cwd=PASTA_REPO,
+                     creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
+
 def sair(icone, _item=None) -> None:
     icone.stop()
 
@@ -161,6 +177,9 @@ def main() -> None:
     menu = pystray.Menu(
         pystray.MenuItem("Abrir JARVIS", abrir, default=True),   # default = clique esquerdo no ícone
         pystray.MenuItem("Briefing agora", briefing),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem('Ouvir "Hey Jarvis"', alternar_chamado, checked=ouvindo_chamado),
+        pystray.MenuItem("Conectar celular…", conectar_celular),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Reiniciar JARVIS", reiniciar),
         pystray.MenuItem("Desligar JARVIS", desligar),

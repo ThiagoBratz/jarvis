@@ -80,9 +80,10 @@ def iniciar_tunel():
 
 
 async def rodar() -> None:
-    from hub import voz
+    from hub import despertar, voz
 
     voz.preparar_em_segundo_plano()  # carrega o Whisper antes do primeiro "M"
+    despertar.iniciar()              # "Hey Jarvis" (hub/despertar.py)
     hub = uvicorn.Server(uvicorn.Config("hub.app:app", host=HOST, port=PORTA, log_level="info"))
     alexa = uvicorn.Server(uvicorn.Config("hub.alexa:app", host=HOST, port=PORTA_ALEXA, log_level="info"))
     await asyncio.gather(hub.serve(), alexa.serve())

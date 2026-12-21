@@ -180,7 +180,6 @@
             "uma pergunta {pergunta}",
             "tenho uma pergunta {pergunta}",
             "pergunta {pergunta}",
-            "pesquisa {pergunta}",
             "responde {pergunta}",
             "explica {pergunta}",
             "você sabe {pergunta}",
@@ -357,6 +356,113 @@
             "quanto {pergunta}",
             "quantos {pergunta}",
             "quantas {pergunta}"
+          ]
+        },
+        {
+          "name": "MarcarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "marca {pergunta}",
+            "marcar {pergunta}",
+            "marque {pergunta}",
+            "marca aí {pergunta}",
+            "coloca na agenda {pergunta}",
+            "adiciona na agenda {pergunta}"
+          ]
+        },
+        {
+          "name": "DesmarcarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "desmarca {pergunta}",
+            "desmarcar {pergunta}",
+            "desmarque {pergunta}",
+            "tira da agenda {pergunta}",
+            "apaga da agenda {pergunta}"
+          ]
+        },
+        {
+          "name": "TarefaIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "adiciona tarefa {pergunta}",
+            "adiciona a tarefa {pergunta}",
+            "adiciona uma tarefa {pergunta}",
+            "nova tarefa {pergunta}",
+            "cria tarefa {pergunta}",
+            "cria a tarefa {pergunta}",
+            "anota {pergunta}",
+            "anota aí {pergunta}"
+          ]
+        },
+        {
+          "name": "LembrarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "lembra que {pergunta}",
+            "lembre que {pergunta}",
+            "lembre-se que {pergunta}",
+            "guarda que {pergunta}",
+            "memoriza que {pergunta}"
+          ]
+        },
+        {
+          "name": "PesquisarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pesquisa {pergunta}",
+            "pesquisar {pergunta}",
+            "pesquise {pergunta}",
+            "procura {pergunta}"
+          ]
+        },
+        {
+          "name": "EuIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "eu {pergunta}"
+          ]
+        },
+        {
+          "name": "VoceIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "você {pergunta}"
           ]
         }
       ]
