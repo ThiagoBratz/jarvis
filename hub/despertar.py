@@ -5,7 +5,7 @@ só sabe dizer se ouviu "Hey Jarvis" ou não: nada é gravado nem enviado. Quand
 ouve, a tela abre o microfone do jeito de sempre (como se você apertasse M).
 
 Liga e desliga: ícone da bandeja > "Ouvir Hey Jarvis". Fica guardado em
-~/.openjarvis/connectors/despertar.json -> {"ligado": true, "sensibilidade": 0.4}
+~/.openjarvis/connectors/despertar.json -> {"ligado": true, "sensibilidade": 0.3}
 (sensibilidade: menor = acorda mais fácil, e também mais vezes por engano).
 
 Depois de cada chamado o microfone é FECHADO aqui e reaberto do zero quando a tela
@@ -60,9 +60,9 @@ def config() -> dict:
     except (OSError, ValueError):
         cfg = {}
     try:
-        sensibilidade = min(0.95, max(0.1, float(cfg.get("sensibilidade", 0.4))))
+        sensibilidade = min(0.95, max(0.1, float(cfg.get("sensibilidade", 0.3))))
     except (TypeError, ValueError):
-        sensibilidade = 0.4
+        sensibilidade = 0.3
     return {"ligado": bool(cfg.get("ligado", True)), "sensibilidade": sensibilidade}
 
 
@@ -149,20 +149,30 @@ def _trabalho() -> None:
         log.warning("Despertar desligado: rode scripts\\etapa5.bat (%s)", estado["erro"])
         return
     while True:
-        if config()["ligado"]:
-            try:
-                _escutar(modelo, sd)
-            except queue.Empty:
-                estado["erro"] = "microfone sem sinal"
-            except Exception as erro:  # noqa: BLE001 - sem microfone, em uso exclusivo...
-                estado["erro"] = f"{type(erro).__name__}: {erro}"[:200]
-            if estado["erro"] and estado["ouvindo"]:
-                log.warning("Despertar: %s. Tento de novo em 10 s", estado["erro"])
-                anotar(f"erro: {estado['erro']}")
-            estado["ouvindo"] = False
-            time.sleep(10 if estado["erro"] else 0.1)
-        else:
+        if not config()["ligado"]:
             time.sleep(1)
+            continue
+        erro = ""
+        try:
+            _escutar(modelo, sd)
+        except queue.Empty:
+            erro = "microfone sem sinal"
+        except Exception as e:  # noqa: BLE001 - sem microfone, em uso exclusivo...
+            erro = f"{type(e).__name__}: {e}"[:200]
+        estado["ouvindo"] = False
+        if not erro:
+            time.sleep(0.1)
+            continue
+        if erro != estado["erro"]:                   # anota cada problema uma vez, não a cada tentativa
+            log.warning("Despertar: %s. Tento de novo a cada 5 s", erro)
+            anotar(f"erro: {erro}")
+        estado["erro"] = erro
+        time.sleep(5)
+        try:   # a lista de microfones é lida uma vez só: sem isto, um fone reconectado nunca aparece
+            sd._terminate()
+            sd._initialize()
+        except Exception as e:  # noqa: BLE001
+            anotar(f"não reiniciei o áudio: {type(e).__name__}")
 
 
 def iniciar() -> None:
