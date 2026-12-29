@@ -1,4 +1,4 @@
-"""Lembretes: guardar, listar, adiar e cancelar (parte 1: ainda sem notificação).
+"""Lembretes: guardar, listar, adiar e cancelar. A notificação fica em cerebro/avisos.py.
 
 "Lembrete" nunca vai para o Google Agenda. A IA entende o pedido e chama uma das
 ferramentas daqui; o dia e a hora são conferidos por regras. Quando as regras não
@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
+from cerebro import avisos
 from hub import agenda_texto, frases
 
 FUSO = timezone(timedelta(hours=-3))      # São Paulo (sem horário de verão desde 2019)
@@ -136,6 +137,11 @@ def _perguntar_hora(titulo: str, dia: date | None, problema: str, id_lembrete: i
     return {"fala": fala, "pendencia": ("lembrete_hora", dados)}
 
 
+def _aviso(s: dict, id_lembrete: int, quando: datetime, programado: datetime | None = None) -> str:
+    """Programa a notificação. Só deixa de avisar que não notifica se der tudo certo."""
+    return "" if avisos.garantir(s["_memoria"], id_lembrete, quando, programado) else f" {SEM_AVISO}"
+
+
 def _salvar(s: dict, titulo: str, quando: datetime) -> dict:
     if quando <= agora():
         return _perguntar_hora(titulo, None, "passou")
@@ -143,9 +149,10 @@ def _salvar(s: dict, titulo: str, quando: datetime) -> dict:
     minuto = quando.replace(second=0, microsecond=0)
     for x in mem.lembretes_pendentes():     # a Alexa pode repetir um pedido que demorou
         if x["titulo"].lower() == titulo.lower() and x["quando"].replace(second=0, microsecond=0) == minuto:
-            return {"fala": f"{titulo} já está guardado, {_quando(quando)}. {SEM_AVISO}"}
-    mem.criar_lembrete(s["_aparelho"], titulo, quando)
-    return {"fala": f"Guardei: {titulo}, {_quando(quando)}. {SEM_AVISO}",
+            aviso = _aviso(s, x["id"], x["quando"], x.get("programado"))
+            return {"fala": f"{titulo} já está guardado, {_quando(quando)}.{aviso}"}
+    novo = mem.criar_lembrete(s["_aparelho"], titulo, quando)
+    return {"fala": f"Guardei: {titulo}, {_quando(quando)}.{_aviso(s, novo, quando)}",
             "feito": ("guardou lembrete", f"{titulo}, {quando:%d/%m/%Y %H:%M}")}
 
 
@@ -224,7 +231,7 @@ def _mover(s: dict, id_lembrete: int, titulo: str, quando: datetime) -> dict:
         return _perguntar_hora(titulo, None, "passou", id_lembrete)
     if not s["_memoria"].adiar_lembrete(id_lembrete, quando):
         return {"fala": "Esse lembrete não está mais pendente."}
-    return {"fala": f"Adiei: {titulo}, {_quando(quando)}. {SEM_AVISO}",
+    return {"fala": f"Adiei: {titulo}, {_quando(quando)}.{_aviso(s, id_lembrete, quando)}",
             "feito": ("adiou lembrete", f"{titulo}, {quando:%d/%m/%Y %H:%M}")}
 
 
