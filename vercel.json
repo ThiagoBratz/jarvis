@@ -2,8 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/alexa.py": { "maxDuration": 15 },
-    "api/jarvis.py": { "maxDuration": 30 }
+    "api/jarvis.py": { "maxDuration": 30 },
+    "api/disparo.py": { "maxDuration": 30 },
+    "api/diario.py": { "maxDuration": 60 }
   },
+  "crons": [{ "path": "/api/diario", "schedule": "0 9 * * *" }],
   "headers": [
     {
       "source": "/(.*)",
