@@ -38,11 +38,16 @@ for texto in ["agenda jantar amanhã às 20:00", "agenda jantar amanhã ás 20:0
     d = p.para_dict() if p else {}
     checar(f"cria: {texto!r}", bool(p) and (d["acao"], d["titulo"], d["data"], d["inicio"], d["fim"]) == esperado, str(d))
 
+p = interpretar("agenda sexta jantar às 20h", agora)
+d = p.para_dict() if p else {}
+checar("cria com o dia antes do título: 'agenda sexta jantar às 20h'",
+       (d.get("titulo"), d.get("data"), d.get("inicio")) == ("Jantar", "2027-01-01", "20:00"), str(d))
+
 for texto in ["o que tem na agenda amanhã?", "minha agenda"]:
     checar(f"é consulta: {texto!r}", interpretar(texto, agora) is None and comandos_pc.classificar(texto) is None
            and comandos.classificar(texto) == "agenda")
 for texto in ["agenda de amanhã", "agenda amanhã", "agenda da semana", "agenda de amanhã depois das 15h",
-              "agenda cheia amanhã às 10h?"]:
+              "agenda cheia amanhã às 10h?", "agenda sexta tem algo às 15h", "agenda sexta, o que tenho às 15h"]:
     checar(f"não cria: {texto!r}", interpretar(texto, agora) is None)
 
 print("\nPedido no PC até a resposta (Google de mentira)")

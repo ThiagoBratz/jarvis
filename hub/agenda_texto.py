@@ -43,6 +43,9 @@ VERBO_CRIAR = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?(?:
 VERBO_AGENDA = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?(?:me\s+)?(agenda)\b"
                           r"(?![\s,:]*(?:de|do|da|dos|das|na|no|pra|para|hoje|amanha|depois|semana|cheia|livre|"
                           r"tem|ta|esta|como|o que|qual|quais|quando)\b)")
+# Por voz a pergunta costuma chegar sem "?": com "agenda ...", estas palavras em
+# qualquer ponto da frase indicam consulta ("agenda sexta tem algo às 15h")
+JEITO_DE_PERGUNTA = re.compile(r"\b(?:tem|tenho|o que|qual|quais|quando|que horas|livre)\b")
 VERBO_REMOVER = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?"
                            r"(remove|remover|remova|apaga|apagar|apague|desmarca|desmarcar|desmarque|exclui|excluir|"
                            r"exclua|deleta|deletar|delete|tira|tirar|tire|cancela|cancelar|cancele)\b")
@@ -238,7 +241,8 @@ def interpretar(texto: str, agora: datetime | None = None) -> Pedido | None:
     original = texto.strip()
     n = normalizar(original)
     m_criar, m_remover = VERBO_CRIAR.search(n), VERBO_REMOVER.search(n)
-    m_agenda = None if m_criar or m_remover or original.endswith("?") else VERBO_AGENDA.search(n)
+    m_agenda = None if m_criar or m_remover or original.endswith("?") or JEITO_DE_PERGUNTA.search(n) \
+        else VERBO_AGENDA.search(n)
     m = m_criar or m_remover or m_agenda
     if not m:
         return None
