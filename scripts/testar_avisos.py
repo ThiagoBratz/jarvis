@@ -160,6 +160,8 @@ print("\nFrase de aviso")
 r = lembretes._salvar(s, "sem aparelho", AGORA + timedelta(hours=1))["fala"]
 confere("sem celular inscrito: continua avisando que não notifica", lembretes.SEM_AVISO in r, r)
 confere("recusa endereço desconhecido", not avisos.inscrever(mem, 1, {**iphone, "endpoint": "https://exemplo.com/x"}))
+for disfarce in ("https://exemplo.com\\@web.push.apple.com/x", "https://usuario@web.push.apple.com/x"):
+    confere("recusa endereço disfarçado", not avisos.inscrever(mem, 1, {**iphone, "endpoint": disfarce}), disfarce)
 confere("inscreve o iPhone", avisos.inscrever(mem, 1, iphone))
 r = lembretes._salvar(s, "beber água", AGORA + timedelta(minutes=2))["fala"]
 confere("com celular e disparo programado: sem a frase", lembretes.SEM_AVISO not in r and publicados[-1][0] == 2, r)

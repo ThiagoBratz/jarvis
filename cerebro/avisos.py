@@ -110,6 +110,9 @@ def inscrever(mem, id_aparelho: int, inscricao) -> bool:
     except (KeyError, TypeError, ValueError):
         return False
     conhecido = any(host == s or host.endswith("." + s) for s in SERVIDORES)
+    # "\" e "@" fazem quem envia ler outro servidor que o conferido aqui
+    if "\\" in endereco or "@" in url.netloc:
+        return False
     if url.scheme != "https" or not conhecido or len(endereco) > 1000 or not 0 < len(p256dh) <= 200 or not 0 < len(auth) <= 100:
         return False
     mem.inscrever(id_aparelho, endereco, p256dh, auth)
