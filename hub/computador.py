@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 from hub.comandos import _normalizar
+from hub.lembrete_texto import eh_lembrete
 
 NUMEROS = {"zero": 0, "dez": 10, "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60,
            "setenta": 70, "oitenta": 80, "noventa": 90, "cem": 100, "metade": 50, "maximo": 100, "minimo": 5}
@@ -78,6 +79,8 @@ def validar(c: dict) -> dict | None:
 
 
 def classificar(texto: str) -> dict | None:
+    if eh_lembrete(texto):      # "bota um lembrete às 9 de testar o som" não mexe no volume
+        return None
     t = _normalizar(texto)
     t = re.sub(r"^(por favor|pode)\s+", "", t)
     if re.fullmatch(r"(?:(?:ativar|ativa|ative) (?:o )?)?modo (?:de )?estudo", t):

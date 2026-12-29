@@ -3,6 +3,7 @@
 Tabelas:
     conversas   tudo o que foi dito, com o aparelho (iphone, alexa, pc, siri)
     fatos       o que você pediu para ele lembrar ("corro 3x por semana")
+    lembretes   o que avisar e quando (pendente, enviado ou cancelado)
     pendencias  ações esperando o seu "sim" (uma por aparelho, vale 5 min)
     registro    diário do que o JARVIS FEZ (criou evento, apagou tarefa...)
     aparelhos   quem pode falar com ele (só o hash da chave, nunca a chave)
@@ -20,6 +21,7 @@ import json
 import re
 import secrets
 import threading
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -35,6 +37,11 @@ CREATE TABLE IF NOT EXISTS fatos (
     id BIGSERIAL PRIMARY KEY, quando TIMESTAMPTZ NOT NULL DEFAULT now(),
     aparelho TEXT NOT NULL, texto TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS fatos_texto ON fatos (lower(texto));
+CREATE TABLE IF NOT EXISTS lembretes (
+    id BIGSERIAL PRIMARY KEY, criado TIMESTAMPTZ NOT NULL DEFAULT now(),
+    aparelho TEXT NOT NULL, titulo TEXT NOT NULL, quando TIMESTAMPTZ NOT NULL,
+    situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente', 'enviado', 'cancelado')));
+CREATE INDEX IF NOT EXISTS lembretes_pendentes ON lembretes (quando) WHERE situacao = 'pendente';
 CREATE TABLE IF NOT EXISTS pendencias (
     aparelho TEXT PRIMARY KEY, quando TIMESTAMPTZ NOT NULL DEFAULT now(),
     acao TEXT NOT NULL, dados JSONB NOT NULL);
@@ -143,6 +150,24 @@ class Memoria:
 
     def apagar_conversas(self) -> None:
         self._sql("DELETE FROM conversas")
+
+    # ------------------------------------------------------ lembretes
+    def criar_lembrete(self, aparelho: str, titulo: str, quando: datetime) -> int:
+        """quando precisa ter fuso: a coluna é TIMESTAMPTZ."""
+        return self._sql("INSERT INTO lembretes (aparelho, titulo, quando) VALUES (%s, %s, %s) RETURNING id",
+                         (aparelho, titulo[:200], quando))[0]["id"]
+
+    def lembretes_pendentes(self) -> list[dict]:
+        return self._sql("SELECT id, titulo, quando FROM lembretes WHERE situacao = 'pendente' "
+                         "AND quando > now() - interval '1 day' ORDER BY quando LIMIT 200")
+
+    def adiar_lembrete(self, id_lembrete: int, quando: datetime) -> bool:
+        return bool(self._sql("UPDATE lembretes SET quando = %s WHERE id = %s AND situacao = 'pendente' RETURNING id",
+                              (quando, id_lembrete)))
+
+    def cancelar_lembrete(self, id_lembrete: int) -> bool:
+        return bool(self._sql("UPDATE lembretes SET situacao = 'cancelado' WHERE id = %s AND situacao = 'pendente' "
+                              "RETURNING id", (id_lembrete,)))
 
     # -------------------------------------------------- confirmações
     def pedir_confirmacao(self, aparelho: str, acao: str, dados: dict) -> None:

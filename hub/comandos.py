@@ -13,6 +13,9 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+# "Lembrete" e "me lembra" não são agenda nem comando pronto: quem resolve é o cérebro na nuvem
+from hub.lembrete_texto import eh_lembrete as fala_de_lembrete
+
 
 def _normalizar(texto: str) -> str:
     """Minúsculas, sem acento e sem o "jarvis" do começo."""
@@ -40,9 +43,10 @@ REGRAS: list[tuple[str, re.Pattern]] = [
 
 
 def sobre_memoria(texto: str) -> bool:
-    """"lembra que...", "esquece que...", "o que você sabe sobre mim" e o "sim"/"não" de uma confirmação."""
+    """"lembra que...", "esquece que...", "o que você sabe sobre mim", lembretes e o "sim"/"não" de uma confirmação."""
     t = _normalizar(texto)
-    return bool(re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
+    return bool(fala_de_lembrete(texto)
+                or re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
                 or re.search(r"\b(sabe|lembra) (sobre|de) mim\b", t)
                 or re.fullmatch(r"sim|nao|pode|pode sim|confirma|confirmo|isso|claro|melhor nao|deixa pra la", t))
 
@@ -51,6 +55,8 @@ def classificar(texto: str) -> str:
     normal = _normalizar(texto)
     if not normal:
         return "vazio"
+    if fala_de_lembrete(texto):      # "cancela o lembrete" não é "parar de falar"
+        return "pergunta"
     for acao, regra in REGRAS:
         if regra.search(normal):
             # Só "minha agenda", "o que eu tenho amanhã"... Semana, mês, "quando é", "tô livre": a IA entende
