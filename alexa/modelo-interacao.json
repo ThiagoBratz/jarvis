@@ -419,13 +419,22 @@
             "lança no notion {pergunta}",
             "coloca {pergunta} no notion",
             "adiciona {pergunta} no notion",
+            "bota {pergunta} no notion",
+            "insere {pergunta} no notion",
+            "inclui {pergunta} no notion",
+            "lança {pergunta} no notion",
             "coloca nas minhas tarefas {pergunta}",
             "bota nas minhas tarefas {pergunta}",
             "coloca {pergunta} nas minhas tarefas",
             "bota {pergunta} nas minhas tarefas",
             "coloca {pergunta} na lista de tarefas",
             "adiciona {pergunta} na lista de tarefas",
-            "bota {pergunta} na lista de tarefas"
+            "bota {pergunta} na lista de tarefas",
+            "coloca na minha lista {pergunta}",
+            "coloca {pergunta} na minha lista",
+            "bota {pergunta} na minha lista",
+            "coloca na tabela de tarefas {pergunta}",
+            "coloca {pergunta} na tabela de tarefas"
           ]
         },
         {
