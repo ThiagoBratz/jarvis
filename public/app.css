@@ -21,11 +21,13 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .app { height: 100dvh; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) max(10px, env(safe-area-inset-bottom)) env(safe-area-inset-left); }
 header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: none; border-bottom: 1px solid var(--linha); }
-.titulo { flex: 1; font-weight: 600; padding-left: 4px; }
+.titulo { flex: 1; font-weight: 600; padding-left: 8px; }
 #voz .corte, #voz[aria-pressed="false"] .ondas { display: none; }
 #voz[aria-pressed="false"] .corte { display: initial; }
-.orbe-caixa { flex: none; }
-#orbe { display: block; width: 44px; height: 44px; touch-action: none; border-radius: 50%; }
+/* Orbe do topo: o anel e o brilho garantem que ele apareça mesmo pequeno */
+.orbe-caixa { flex: none; border-radius: 50%; border: 1px solid var(--luz); box-shadow: 0 0 14px rgba(127, 216, 255, .55);
+  background: radial-gradient(circle, rgba(127, 216, 255, .55), rgba(31, 143, 214, .22) 50%, transparent 72%); }
+#orbe { display: block; width: 56px; height: 56px; touch-action: none; border-radius: 50%; filter: brightness(1.6); }
 
 /* Sem conversa: saudação e sugestões. Com conversa: só os balões */
 .inicio { display: none; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; text-align: center; padding: 8px 20px; }

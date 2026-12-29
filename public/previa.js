@@ -51,7 +51,7 @@
   const pagina = new DOMParser().parseFromString(await (await buscar("/index.html")).text(), "text/html");
   pagina.querySelectorAll("script").forEach((s) => s.remove());
   document.body.append(...pagina.body.children);
-  for (const src of ["/orbe.js", "/app.js"]) {
+  for (const src of ["/orbe.js", "/app.js", "/teclado.js"]) {
     await new Promise((pronto) => document.body.append(Object.assign(document.createElement("script"), { src, onload: pronto })));
   }
 })();
