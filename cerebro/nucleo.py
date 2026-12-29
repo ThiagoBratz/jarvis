@@ -142,13 +142,14 @@ def _pergunta_da_agenda(texto: str) -> bool:
 
 
 SO_PC = {"fala": "Música eu só controlo no PC. Fala comigo por lá."}
-# A IA escolheu agenda ou tarefa para uma frase de lembrete: vale o lembrete
-VIRA_LEMBRETE = {"agenda_criar": "lembrete_criar", "tarefa_criar": "lembrete_criar", "agenda_apagar": "lembrete_cancelar"}
+# A IA escolheu agenda, tarefa ou memória para uma frase de lembrete: vale o lembrete
+VIRA_LEMBRETE = {"agenda_criar": "lembrete_criar", "tarefa_criar": "lembrete_criar", "agenda_apagar": "lembrete_cancelar",
+                 "lembrar": "lembrete_criar"}
 
 
 def _executar(s: dict, nome: str, args: dict, texto: str) -> tuple[str, dict]:
     if nome in VIRA_LEMBRETE and comandos.fala_de_lembrete(texto):
-        nome, args = VIRA_LEMBRETE[nome], {**args, "hora": args.get("inicio", "")}
+        nome, args = VIRA_LEMBRETE[nome], {**args, "titulo": args.get("titulo") or args.get("fato", ""), "hora": args.get("inicio", "")}
     if nome in lembretes.FERRAMENTAS:
         return "lembretes", lembretes.FERRAMENTAS[nome](s, args, texto)
     if nome == "musica":

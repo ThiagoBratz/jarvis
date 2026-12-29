@@ -18,5 +18,11 @@ LEMBRETE = re.compile(r"\blembretes?\b"
                       r"|\bnao (?:me )?deix(?:a|e) (?:eu )?esquecer\b")
 
 
+# "marca dentista amanhã às 15h e me avisa" é compromisso: o aviso é só um complemento
+COMPROMISSO = re.compile(r"^\s*(?:(?:ei|ok|hey)\s+)?(?:jarvis[\s,]+)?(?:por favor\s+)?(?:marca|marcar|marque|agenda|agendar|agende)\b"
+                         r"(?!.*\blembretes?\b).*\be (?:depois )?me (?:(?:re)?lembr|avis)(?:a|e|ar)\b")
+
+
 def eh_lembrete(texto: str) -> bool:
-    return bool(LEMBRETE.search(normalizar(texto)))
+    n = normalizar(texto)
+    return bool(LEMBRETE.search(n)) and not COMPROMISSO.search(n)

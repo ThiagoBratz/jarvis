@@ -97,11 +97,15 @@ def resolver(texto: str, args: dict, momento: datetime, base: datetime | None = 
     base é o horário atual do lembrete, quando está adiando."""
     hoje = momento.date()
     delta, dia, hora, semana = ler(texto, hoje)
-    if delta:
+    dois_horarios = False
+    if delta:       # "às 18h de tirar o bolo em 10 minutos": são dois horários, então pergunta
+        _, dia, hora, semana = ler(DAQUI.sub(" ", agenda_texto.normalizar(texto)), hoje)
+        dois_horarios = bool(hora)
+    if delta and not dois_horarios:
         return (momento + delta).replace(microsecond=0), False, "", None
     dia_ia, hora_ia = _data_ia(args.get("data"), hoje), _hora_ia(args.get("hora"))
     if hora:
-        duvida = hora_ia != hora
+        duvida = hora_ia != hora or dois_horarios
     elif hora_ia and TEM_NUMERO.search(DATA_ESCRITA.sub(" ", agenda_texto.normalizar(texto))):
         hora, duvida = hora_ia, True
     else:

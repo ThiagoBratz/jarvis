@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cerebro import especialistas, lembretes, nucleo  # noqa: E402
 import gemini  # noqa: E402
-from hub import comandos, google_agenda  # noqa: E402
+from hub import agenda_texto, comandos, computador, google_agenda  # noqa: E402
 
 falhas = 0
 
@@ -168,6 +168,23 @@ confere("'sim' cancela só aquele", [x["situacao"] for x in mem.itens] == ["canc
 confere("no PC, 'cancela o lembrete' não é 'parar'", comandos.classificar("cancela o lembrete do vídeo") == "pergunta"
         and comandos.sobre_memoria("cria um lembrete às 21:00 para ler"))
 confere("'para' sozinho continua parando", comandos.classificar("para") == "parar")
+
+print("\nCasos da revisão")
+for frase in ("marca dentista amanhã às 15h e me avisa", "agenda dentista amanhã às 15h e me lembra antes"):
+    p = agenda_texto.interpretar(frase)
+    confere(f"compromisso com aviso vai para a agenda: {frase}", not comandos.fala_de_lembrete(frase) and p and p.titulo == "Dentista", p)
+for frase in ("marca um lembrete amanhã às 15h e me avisa", "me avisa às 15h", "me lembra de marcar dentista às 15h"):
+    confere(f"continua lembrete: {frase}", comandos.fala_de_lembrete(frase))
+limpar()
+antes = list(mem.guardados)
+falar("lembra de pagar a conta amanhã às 9h", "lembrar", fato="pagar a conta")
+confere("IA escolheu a memória: vira lembrete", mem.itens and mem.itens[-1]["titulo"] == "pagar a conta" and mem.guardados == antes
+        or "lembrete_criar" in str(mem.pendencias), (mem.itens, mem.pendencias))
+confere("no PC, lembrete não mexe no volume", computador.classificar("bota um lembrete às 9 de testar o som") is None
+        and computador.classificar("volume em 40") is not None)
+limpar()
+r = falar("me lembra às 18h de tirar o bolo em 10 minutos", "lembrete_criar", titulo="tirar o bolo em 10 minutos", hora="18:00")
+confere("dois horários na frase: pergunta antes, com a hora pedida", "18h" in r and "lembrete_criar" in str(mem.pendencias) and not mem.itens, r)
 
 print(f"\nResultado: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

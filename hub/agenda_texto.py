@@ -238,7 +238,8 @@ def interpretar(texto: str, agora: datetime | None = None) -> Pedido | None:
     """Devolve um Pedido de criar/remover evento, ou None se não for pedido de agenda."""
     agora = agora or datetime.now()
     hoje = agora.date()
-    original = texto.strip()
+    # "... e me avisa" não faz parte do nome do compromisso
+    original = re.sub(r"[\s,]+e (?:depois )?me (?:(?:re)?lembr|avis)(?:a|e|ar)\b.*$", "", texto.strip(), flags=re.I | re.S)
     n = normalizar(original)
     m_criar, m_remover = VERBO_CRIAR.search(n), VERBO_REMOVER.search(n)
     m_agenda = None if m_criar or m_remover or original.endswith("?") or JEITO_DE_PERGUNTA.search(n) \
