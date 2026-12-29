@@ -21,7 +21,17 @@ MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho
          "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
 SEMANA = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
 NUMEROS = {"uma": 1, "um": 1, "duas": 2, "dois": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6,
-           "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12}
+           "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "quatorze": 14,
+           "catorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17, "dezoito": 18, "dezenove": 19,
+           "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "primeiro": 1}
+# A Alexa costuma entregar o número por extenso: "vinte e uma", "quarenta e cinco"
+NUMEROS |= {f"{d} e {u}": NUMEROS[d] + NUMEROS[u] for d in ("vinte", "trinta", "quarenta", "cinquenta")
+            for u in ("uma", "um", "duas", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove")}
+
+
+def _por_extenso(de: int, ate: int, fora: tuple = ()) -> str:
+    """Alternativas de regex, da mais longa para a mais curta ("dezoito" antes de "dez")."""
+    return "|".join(sorted((p for p, v in NUMEROS.items() if de <= v <= ate and p not in fora), key=len, reverse=True))
 
 
 def _sem_acento(c: str) -> str:
@@ -95,17 +105,16 @@ def _ajustar_periodo(h: int, periodo: str | None) -> int:
     return h
 
 
-HORA = r"(\d{1,2}|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)"
-MIN = r"(?:(?:\s*[:h]\s*|\s+e\s+)(\d{2}|meia|quinze|trinta))?"
+HORA = rf"(\d{{1,2}}|(?:{_por_extenso(1, 23, ('um', 'dois', 'primeiro', 'vinte e um', 'vinte e dois'))})\b)"
+MIN = rf"(?:(?:\s*[:h]\s*|(?:\s+horas?)?\s+e\s+)(\d{{2}}|(?:meia|{_por_extenso(5, 59)})\b)(?:\s+minutos\b)?)?"
 SUF = r"(?:\s*(?:h|hs|horas?)\b)?"
 PERIODO = r"(?:\s+(?:da|de)\s+(manha|tarde|noite|madrugada))?"
-MINUTOS_TXT = {"meia": 30, "quinze": 15, "trinta": 30}
 
 
 def _minutos(txt: str | None) -> int:
     if not txt:
         return 0
-    return MINUTOS_TXT.get(txt, int(txt) if txt.isdigit() else 0)
+    return 30 if txt == "meia" else _numero(txt) or 0
 
 
 def _achar_horario(n: str, pedido: Pedido) -> None:
@@ -163,7 +172,8 @@ def _achar_dia(n: str, pedido: Pedido, hoje: date) -> None:
         (r"\b(?:pra |para |de )?amanha\b", lambda m: hoje + timedelta(days=1)),
         (r"\b(?:pra |para |de )?hoje\b(?:\s+a\s+noite)?", lambda m: hoje),
         (r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", None),
-        (r"\b(?:(?:no|na|pro|pra|para o|para a|de)\s+)?dia\s+(\d{1,2})(?:\s+de\s+(" + "|".join(MESES) + r"))?\b", None),
+        (r"\b(?:(?:no|na|pro|pra|para o|para a|de)\s+)?dia\s+(\d{1,2}|(?:" + _por_extenso(1, 31)
+         + r")\b)(?:\s+de\s+(" + "|".join(MESES) + r"))?\b", None),
         (r"\b(?:(?:no|na|nesta|neste|nessa|nesse|esta|este|essa|esse|pra|para|de)\s+)?(?:(proxim[oa])\s+)?"
          r"(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:[\s-]feira)?(?:\s+(que vem))?\b", None),
     ]
@@ -183,8 +193,8 @@ def _achar_dia(n: str, pedido: Pedido, hoje: date) -> None:
                     alvo = date(ano + 1, mes, d)
             except ValueError:
                 alvo = None
-        elif "dia" in m.group(0) and m.group(1) and m.group(1).isdigit():
-            d = int(m.group(1))
+        elif "dia" in m.group(0) and _numero(m.group(1)):
+            d = _numero(m.group(1))
             if m.lastindex and m.lastindex >= 2 and m.group(2):
                 mes = MESES[m.group(2)]
                 try:
