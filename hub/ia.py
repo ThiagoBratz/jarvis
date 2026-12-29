@@ -57,16 +57,41 @@ def perguntar_local(prompt: str, max_tokens: int = 160, temperatura: float = 0.4
         return _jarvis.ask(prompt, context=False, max_tokens=max_tokens, temperature=temperatura)
 
 
-def limpar(texto: str, limite: int = 500) -> str:
-    """Tira o raciocínio (<think>), markdown e espaços sobrando; corta no fim de uma frase."""
+def limpar(texto: str, limite: int = 500, formatado: bool = False) -> str:
+    """Tira o raciocínio (<think>), markdown e espaços sobrando; corta no fim de uma frase.
+
+    Com formatado=True (tela do celular), mantém o **negrito** e as linhas das listas.
+    """
     texto = re.sub(r"<think>.*?</think>", " ", texto or "", flags=re.S)
     texto = re.sub(r"<think>.*", " ", texto, flags=re.S)  # raciocínio cortado no meio
+    if formatado:
+        return _limpar_tela(texto, limite)
     texto = re.sub(r"[*#`_>|]", " ", texto)
     texto = re.sub(r"\s+", " ", texto).strip()
     texto = re.sub(r"\s+([,.!?;:])", r"\1", texto)
     if len(texto) > limite:
         corte = texto[:limite]
         texto = corte[: corte.rfind(".") + 1] or corte
+    return texto
+
+
+def _limpar_tela(texto: str, limite: int) -> str:
+    texto = re.sub(r"^[ \t]*[*•][ \t]+", "- ", texto, flags=re.M)   # marcadores de lista viram "- "
+    texto = re.sub(r"(?<!\*)\*(?!\*)|\*{3,}|[#`_>|]", " ", texto)    # sobra só o ** do negrito
+    texto = re.sub(r"[^\S\n]+", " ", texto)
+    texto = re.sub(r" ?\n ?", "\n", texto)
+    texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
+    texto = re.sub(r" +([,.!?;:])", r"\1", texto)
+    if len(texto) > limite:
+        corte = texto[:limite]
+        # fim de linha ou de frase (o ponto de "2." numa lista não conta)
+        fins = [m.end() for m in re.finditer(r"\n|(?<!\d)[.!?](?=\s)", corte)]
+        if fins:
+            corte = corte[: fins[-1]]
+        if corte.count("**") % 2:      # negrito cortado no meio
+            i = corte.rfind("**")
+            corte = corte[:i] + corte[i + 2:]
+        texto = corte.strip()
     return texto
 
 
