@@ -1,0 +1,13 @@
+/* Aba "Luzes": usa as mesmas cores do app.css */
+.luzes { display: grid; gap: 12px; width: 100%; }
+.luz { display: grid; gap: 12px; background: var(--painel); border: 1px solid var(--linha); border-radius: 16px; padding: 14px; }
+.luz-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.luz small { display: block; color: var(--fraco); font-size: 14px; }
+.luz .luz-falha { color: var(--perigo); }
+.luz-linha, .luz-cores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.luz-linha button { font-size: 15px; padding: 8px 12px; }
+.luz input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--luz); }
+.luz-cores button, .luz-cores input { width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid var(--linha); border-radius: 50%; cursor: pointer; }
+.luz-cores input { background: none; overflow: hidden; }
+.luz-cores input::-webkit-color-swatch-wrapper { padding: 3px; }
+.luz-cores input::-webkit-color-swatch { border: 0; border-radius: 50%; }

@@ -16,7 +16,7 @@ import binascii
 import hmac
 
 import gemini
-from cerebro import avisos, nucleo
+from cerebro import avisos, luzes, nucleo
 from cerebro.memoria import SemMemoria, resumo_hash
 
 COOKIE = "jarvis"
@@ -135,6 +135,13 @@ def _acoes(s: dict, acao: str, dados: dict, quem: dict) -> tuple[int, dict, str 
         if not avisos.inscrever(mem, quem["id"], dados.get("inscricao")):
             return _erro(400, "Inscrição de notificação inválida.")
         return _bom({"ok": True, "programados": avisos.programar_pendentes(mem)})
+    if acao in ("luzes_ver", "luzes_mudar"):
+        try:
+            return _bom(luzes.ver() if acao == "luzes_ver" else luzes.mudar(dados))
+        except luzes.PedidoInvalido as erro:
+            return _erro(400, str(erro))
+        except luzes.ErroTuya as erro:
+            return _erro(502, str(erro))
     if acao == "chave_siri":
         mem.registrar(aparelho, "criou chave", "Atalho da Siri")
         return _bom({"chave": mem.criar_aparelho("Atalho da Siri", "siri")})
