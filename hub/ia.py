@@ -113,8 +113,11 @@ def conversar(texto: str) -> dict:
         return {**nuvem.conversar(texto), "origem": "nuvem"}
     except nuvem.SemNuvem as erro:
         log.info("Cérebro na nuvem indisponível (%s)", erro)
-    from hub import comandos
+    from hub import comandos, lembrete_texto
 
+    if lembrete_texto.eh_lembrete(texto):   # a IA local prometeria um lembrete que não foi guardado
+        return {"fala": "Tô sem acesso à nuvem agora, então não guardei nem mudei nenhum lembrete.",
+                "confirmar": False, "atualizar": "", "origem": "local"}
     if comandos.sobre_memoria(texto):     # a IA local diria "vou lembrar" sem ter onde guardar
         return {"fala": "Tô sem acesso à memória agora. Me fala de novo daqui a pouco.", "confirmar": False, "atualizar": "", "origem": "local"}
     fala = limpar(perguntar(PROMPT_PERGUNTA.format(pergunta=texto))) or "Fiquei sem resposta pra essa."

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from hub import agenda_texto
+from hub import agenda_texto, lembrete_texto
 
 
 def _n(texto: str) -> str:
@@ -28,7 +28,7 @@ GENERICO = r"(?:uma |um |alguma |algum )?(?:musica|musicas|som|sonzinho|spotify|
 
 def classificar(texto: str) -> dict | None:
     t = _n(texto)
-    if not t:
+    if not t or lembrete_texto.eh_lembrete(texto):   # lembrete: quem resolve é a nuvem (IA)
         return None
     # Agenda primeiro quando tem dia/horário ("coloca reunião amanhã às 10")
     pedido = agenda_texto.interpretar(texto)

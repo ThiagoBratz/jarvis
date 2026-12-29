@@ -13,6 +13,8 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+from hub import lembrete_texto
+
 
 def _normalizar(texto: str) -> str:
     """Minúsculas, sem acento e sem o "jarvis" do começo."""
@@ -51,6 +53,9 @@ def classificar(texto: str) -> str:
     normal = _normalizar(texto)
     if not normal:
         return "vazio"
+    # "cancela o lembrete" não é "para de falar"; "lembrete para ver o clima" não é o clima
+    if lembrete_texto.eh_lembrete(texto):
+        return "pergunta"
     for acao, regra in REGRAS:
         if regra.search(normal):
             # Só "minha agenda", "o que eu tenho amanhã"... Semana, mês, "quando é", "tô livre": a IA entende
