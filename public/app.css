@@ -1,7 +1,7 @@
 /* Mesma família da tela do PC: azul quase preto e luz ciano, em qualquer tema do aparelho. */
 :root {
   --fundo: #02060d; --painel: #0a1420; --linha: #1b3044; --texto: #e4f3fb; --fraco: #8fa9ba;
-  --luz: #7fd8ff; --forte: #1f8fd6; --perigo: #ff8f8f; --bolha: #0f2c44; --toque: #12263a;
+  --luz: #7fd8ff; --forte: #1f8fd6; --perigo: #ff8f8f; --bolha: #124066; --resposta: #14222f; --toque: #12263a;
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
@@ -18,16 +18,19 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .perigo { color: var(--perigo); }
 .icone { background: none; border: 0; width: 44px; height: 44px; padding: 10px; color: var(--fraco); flex: none; }
 
-.app { height: 100dvh; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) max(10px, env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: none; border-bottom: 1px solid var(--linha); }
+/* O app fica preso na parte visível da tela: quem calcula --topo, --altura e --rodape é o teclado.js */
+body:has(#app:not([hidden])) { position: fixed; inset: 0; overflow: hidden; }
+.app { position: fixed; top: var(--topo, 0px); left: 0; right: 0; height: var(--altura, 100dvh); max-width: 720px; margin: 0 auto; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--rodape, max(6px, env(safe-area-inset-bottom))) env(safe-area-inset-left);
+  background: radial-gradient(120% 60% at 50% 45%, #0a2338, transparent 75%) var(--fundo); }
+header { display: flex; align-items: center; gap: 2px; padding: 0 4px; flex: none; border-bottom: 1px solid var(--linha); }
 .titulo { flex: 1; font-weight: 600; padding-left: 8px; }
 #voz .corte, #voz[aria-pressed="false"] .ondas { display: none; }
 #voz[aria-pressed="false"] .corte { display: initial; }
 /* Orbe do topo: o anel e o brilho garantem que ele apareça mesmo pequeno */
-.orbe-caixa { flex: none; border-radius: 50%; border: 1px solid var(--luz); box-shadow: 0 0 14px rgba(127, 216, 255, .55);
+.orbe-caixa { flex: none; border-radius: 50%; border: 1px solid var(--luz); box-shadow: 0 0 8px rgba(127, 216, 255, .5);
   background: radial-gradient(circle, rgba(127, 216, 255, .55), rgba(31, 143, 214, .22) 50%, transparent 72%); }
-#orbe { display: block; width: 56px; height: 56px; touch-action: none; border-radius: 50%; filter: brightness(1.6); }
+#orbe { display: block; width: 34px; height: 34px; touch-action: none; border-radius: 50%; filter: brightness(1.6); }
 
 /* Sem conversa: saudação e sugestões. Com conversa: só os balões */
 .inicio { display: none; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; text-align: center; padding: 8px 20px; }
@@ -37,21 +40,26 @@ header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: n
 .app.vazia .inicio { display: flex; }
 .app.vazia .conversa { display: none; }
 
-.conversa { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch; }
+.conversa { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; -webkit-overflow-scrolling: touch; }
 .conversa > :first-child { margin-top: auto; }
-.dia { align-self: center; margin-block: 6px; padding: 2px 12px; border-radius: 10px; background: var(--painel); color: var(--fraco); font-size: 13px; }
-.msg { max-width: 85%; overflow-wrap: anywhere; line-height: 1.45; padding: 8px 13px 6px; }
+.dia { align-self: center; margin-block: 8px 6px; padding: 2px 12px; border-radius: 10px; background: var(--painel); color: var(--fraco); font-size: 13px; }
+.msg { position: relative; max-width: 84%; overflow-wrap: anywhere; font-size: 16px; line-height: 1.35; padding: 6px 11px 7px; }
+.msg.thiago + .msg.jarvis, .msg.jarvis + .msg.thiago { margin-top: 7px; }
 .msg span { white-space: pre-wrap; }
-.msg.thiago { align-self: flex-end; background: var(--bolha); border-radius: 18px 18px 6px 18px; }
-.msg.jarvis { align-self: flex-start; background: var(--painel); border: 1px solid var(--linha); border-radius: 18px 18px 18px 6px; }
-.msg .hora { display: block; text-align: right; color: var(--fraco); font-size: 12px; margin-top: 2px; }
+.msg.thiago { align-self: flex-end; background: var(--bolha); border-radius: 17px 17px 4px 17px; }
+.msg.jarvis { align-self: flex-start; background: var(--resposta); border-radius: 17px 17px 17px 4px; }
+/* A hora fica no canto, na mesma linha do fim do texto: um espaço reservado (--hora) impede que se sobreponham */
+.msg .hora { position: absolute; right: 10px; bottom: 5px; color: var(--fraco); font-size: 11px; line-height: 1.3; white-space: nowrap; }
+.msg > span::after, .texto > p:last-child::after, .texto > :last-child > li:last-child::after { content: ""; display: inline-block; width: var(--hora, 38px); height: 1px; }
+.msg.larga .hora { position: static; display: block; text-align: right; white-space: normal; margin-top: 2px; }
+.msg.larga { --hora: 0px; }
 .msg.falha { color: var(--perigo); }
 .texto ul, .texto ol { padding-left: 22px; }
 .texto .espaco { margin-top: 8px; }
 .escolha { display: flex; gap: 8px; margin: 8px 0 4px; }
 .escolha button { flex: 1; min-width: 80px; }
 .escolha button:first-child { background: var(--forte); border-color: var(--forte); color: #fff; }
-.msg.digitando { display: flex; gap: 5px; padding: 15px 14px; }
+.msg.digitando { display: flex; gap: 5px; padding: 12px 14px; }
 .digitando i { width: 7px; height: 7px; border-radius: 50%; background: var(--luz); animation: pisca 1.2s infinite ease-in-out; }
 .digitando i:nth-child(2) { animation-delay: .2s; }
 .digitando i:nth-child(3) { animation-delay: .4s; }
@@ -67,12 +75,13 @@ header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: n
 .atalhos button { font-size: 15px; padding: 8px 16px; border-radius: 22px; }
 
 /* Campo fixo embaixo */
-.barra { display: flex; align-items: flex-end; gap: 6px; margin: 0 12px; padding: 6px; flex: none; background: var(--painel); border: 1px solid var(--linha); border-radius: 28px; }
-.barra:focus-within { border-color: var(--luz); }
-.barra textarea { flex: 1; min-width: 0; background: none; border: 0; outline: 0; resize: none; padding: 9px 12px; line-height: 26px; min-height: 44px; max-height: 148px; overflow-y: auto; }
+.barra { display: flex; align-items: flex-end; gap: 6px; padding: 5px 8px 0; flex: none; }
+.barra textarea { flex: 1; min-width: 0; background: var(--resposta); border: 1px solid var(--linha); border-radius: 20px; outline: 0; resize: none; padding: 8px 15px; font-size: 16px; line-height: 22px; min-height: 40px; max-height: 128px; overflow-y: auto; }
+.barra textarea:focus { border-color: #2f5f80; }
+.barra .redondo { width: 40px; height: 40px; min-height: 40px; padding: 8px; }
 ::placeholder { color: var(--fraco); }
 .redondo { width: 44px; height: 44px; border-radius: 50%; padding: 10px; flex: none; }
-#microfone { background: none; border-color: transparent; }
+#microfone { background: var(--resposta); }
 #enviar { background: var(--forte); border-color: var(--forte); color: #fff; }
 [data-orbe="ouvindo"] #microfone { background: var(--texto); border-color: var(--texto); color: var(--fundo); }
 
