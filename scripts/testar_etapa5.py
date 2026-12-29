@@ -100,7 +100,7 @@ lf.ponte.enviar = lambda *a, **k: None
 lf._segredos = SEGREDOS
 
 with psycopg.connect(BANCO, autocommit=True) as c:
-    c.execute("DROP TABLE IF EXISTS conversas, fatos, lembretes, inscricoes, pendencias, registro, aparelhos, codigos, tentativas")
+    c.execute("DROP TABLE IF EXISTS conversas, fatos, lembretes, inscricoes, avisos_do_dia, pendencias, registro, aparelhos, codigos, tentativas")
 
 servidor = HTTPServer(("127.0.0.1", 0), porta_http.handler)
 threading.Thread(target=servidor.serve_forever, daemon=True).start()

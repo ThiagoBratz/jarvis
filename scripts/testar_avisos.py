@@ -254,7 +254,7 @@ confere("rotina sem senha é recusada", avisos.diario(mem, "Bearer errado")[0] =
 avisos.agora = lambda: AGORA + timedelta(days=4)
 avisos.diario(mem, "Bearer segredo-de-teste")
 confere("a rotina diária programa quando chega perto", publicados[-1][1] == longe, publicados[-1])
-confere("a rotina não repete", avisos.diario(mem, "Bearer segredo-de-teste")[1] == {"programados": 0})
+confere("a rotina não repete", avisos.diario(mem, "Bearer segredo-de-teste")[1]["programados"] == 0)
 
 if os.environ.get("TESTE_POSTGRES"):
     print("\nPostgreSQL de verdade")
