@@ -20,31 +20,44 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 .app { height: 100dvh; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) max(10px, env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: none; }
+header { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: none; border-bottom: 1px solid var(--linha); }
 .titulo { flex: 1; font-weight: 600; padding-left: 4px; }
 #voz .corte, #voz[aria-pressed="false"] .ondas { display: none; }
 #voz[aria-pressed="false"] .corte { display: initial; }
+.orbe-caixa { flex: none; }
+#orbe { display: block; width: 44px; height: 44px; touch-action: none; border-radius: 50%; }
 
-/* Tela inicial (sem conversa) e conversa: só uma aparece */
+/* Sem conversa: saudação e sugestões. Com conversa: só os balões */
 .inicio { display: none; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; text-align: center; padding: 8px 20px; }
 .inicio > :first-child { margin-top: auto; }
 .inicio > :last-child { margin-bottom: auto; }
 .inicio p { color: var(--fraco); }
 .app.vazia .inicio { display: flex; }
 .app.vazia .conversa { display: none; }
-.orbe-caixa { flex: none; }
-#orbe { display: block; width: min(40vw, 180px); aspect-ratio: 1; touch-action: none; border-radius: 50%; }
 
-.conversa { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 18px; -webkit-overflow-scrolling: touch; }
+.conversa { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; -webkit-overflow-scrolling: touch; }
 .conversa > :first-child { margin-top: auto; }
-.msg { max-width: 88%; overflow-wrap: anywhere; line-height: 1.55; }
+.dia { align-self: center; margin-block: 6px; padding: 2px 12px; border-radius: 10px; background: var(--painel); color: var(--fraco); font-size: 13px; }
+.msg { max-width: 85%; overflow-wrap: anywhere; line-height: 1.45; padding: 8px 13px 6px; }
 .msg span { white-space: pre-wrap; }
-.msg.thiago { align-self: flex-end; background: var(--bolha); border-radius: 20px 20px 6px 20px; padding: 10px 16px; }
-.msg.jarvis { align-self: flex-start; max-width: 100%; }
-.msg small { display: block; color: var(--fraco); font-size: 13px; margin-top: 4px; }
+.msg.thiago { align-self: flex-end; background: var(--bolha); border-radius: 18px 18px 6px 18px; }
+.msg.jarvis { align-self: flex-start; background: var(--painel); border: 1px solid var(--linha); border-radius: 18px 18px 18px 6px; }
+.msg .hora { display: block; text-align: right; color: var(--fraco); font-size: 12px; margin-top: 2px; }
 .msg.falha { color: var(--perigo); }
-.escolha { display: flex; gap: 8px; margin-top: 10px; }
+.texto ul, .texto ol { padding-left: 22px; }
+.texto .espaco { margin-top: 8px; }
+.escolha { display: flex; gap: 8px; margin: 8px 0 4px; }
+.escolha button { flex: 1; min-width: 80px; }
 .escolha button:first-child { background: var(--forte); border-color: var(--forte); color: #fff; }
+.msg.digitando { display: flex; gap: 5px; padding: 15px 14px; }
+.digitando i { width: 7px; height: 7px; border-radius: 50%; background: var(--luz); animation: pisca 1.2s infinite ease-in-out; }
+.digitando i:nth-child(2) { animation-delay: .2s; }
+.digitando i:nth-child(3) { animation-delay: .4s; }
+@keyframes pisca { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+
+/* Botão de descer: flutua logo acima do campo, sem ocupar espaço */
+.ancora { position: relative; height: 0; flex: none; }
+#descer { position: absolute; right: 12px; bottom: 8px; }
 
 .estado { text-align: center; color: var(--fraco); font-size: 15px; padding: 0 20px 4px; flex: none; }
 .estado:empty { display: none; }
@@ -94,4 +107,4 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 #siri { display: grid; gap: 12px; justify-items: start; width: 100%; }
 code, output { font: 14px/1.5 ui-monospace, Menlo, monospace; color: var(--luz); overflow-wrap: anywhere; }
 output { background: var(--painel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; width: 100%; user-select: all; -webkit-user-select: all; }
-@media (max-height: 560px) { .orbe-caixa, .inicio p { display: none; } }   /* teclado aberto */
+@media (max-height: 560px) { .inicio p { display: none; } }   /* teclado aberto */

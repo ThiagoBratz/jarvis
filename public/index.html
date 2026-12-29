@@ -30,16 +30,16 @@
   </main>
 
   <!-- Conversa -->
-  <div id="app" class="app vazia" hidden>
+  <div id="app" class="app" hidden>
     <header>
       <button id="abrir-menu" class="icone" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <div class="orbe-caixa"><canvas id="orbe" role="button" aria-label="Falar com o Jarvis"></canvas></div>
       <span class="titulo">Jarvis</span>
       <button id="voz" class="icone" aria-pressed="true" aria-label="Resposta em voz alta"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="ondas" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="corte" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
       <button id="nova" class="icone" aria-label="Nova conversa" title="Nova conversa"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
     </header>
 
     <div id="inicio" class="inicio">
-      <div class="orbe-caixa"><canvas id="orbe" role="button" aria-label="Falar com o Jarvis"></canvas></div>
       <h1 id="saudacao">Olá, Thiago</h1>
       <p>Toque no orbe para falar ou escreva abaixo.</p>
       <nav id="atalhos" class="atalhos" aria-label="Sugestões">
@@ -52,6 +52,9 @@
       </nav>
     </div>
     <section id="conversa" class="conversa" aria-label="Conversa"></section>
+    <div class="ancora">
+      <button id="descer" type="button" class="redondo" aria-label="Ir para o fim da conversa" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5.5 12.5L12 19l6.5-6.5"/></svg></button>
+    </div>
     <p id="estado" class="estado" aria-live="polite"></p>
     <form id="form-falar" class="barra">
       <textarea id="texto" rows="1" enterkeyhint="send" autocomplete="off" placeholder="Fala com o Jarvis" aria-label="Mensagem"></textarea>

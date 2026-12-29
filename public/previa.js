@@ -5,11 +5,16 @@
 (async () => {
   const buscar = window.fetch.bind(window);
   const agora = () => new Date().toISOString();
+  const diasAtras = (n) => new Date(Date.now() - n * 86400000).toISOString();
   let proximo = 1;
   let conversas = [];
-  const anotar = (papel, texto) => conversas.push({ id: proximo++, quando: agora(), aparelho: "iphone", papel, texto });
+  const anotar = (papel, texto, quando = agora(), aparelho = "iphone") => conversas.push({ id: proximo++, quando, aparelho, papel, texto });
+  anotar("thiago", "Anota: comprar café", diasAtras(5), "alexa");
+  anotar("jarvis", "Anotado. Isto é um exemplo, com dados falsos.", diasAtras(5), "alexa");
+  anotar("thiago", "Como tá o tempo?", diasAtras(1));
+  anotar("jarvis", "Ontem fez sol, com máxima de 28 graus (exemplo).", diasAtras(1));
   anotar("thiago", "O que eu tenho hoje?");
-  anotar("jarvis", "Hoje você tem dentista às 14h e treino às 18h. Isto é um exemplo, com dados falsos.");
+  anotar("jarvis", "Hoje você tem **duas coisas**:\n- dentista às 14h\n- treino às 18h\n\nPara se preparar:\n1. separar a carteirinha\n2. levar a garrafa de água\n\nIsto é um exemplo, com dados falsos.");
   const memoria = {
     fatos: [{ id: 1, quando: agora(), aparelho: "pc", texto: "Corro 3x por semana (exemplo)" }],
     registro: [{ quando: agora(), aparelho: "alexa", acao: "criou tarefa", detalhe: "comprar café (exemplo)" }],
@@ -18,7 +23,8 @@
 
   const responder = {
     historico: () => ({ conversas }),
-    conversar: ({ texto }) => {
+    conversar: async ({ texto }) => {
+      await new Promise((pronto) => setTimeout(pronto, 1500));   // tempo de ver o "digitando..."
       const confirmar = /apag/i.test(texto);
       const fala = confirmar ? "Quer mesmo apagar? Isto é só um exemplo." : `Esta é uma resposta de mentira para: ${texto}`;
       anotar("thiago", texto);
@@ -37,7 +43,7 @@
   window.fetch = async (url, opcoes = {}) => {
     if (!String(url).startsWith("/api/")) return buscar(url, opcoes);
     const { acao, ...dados } = JSON.parse(opcoes.body);
-    return new Response(JSON.stringify(responder[acao]?.(dados) ?? {}), { headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify((await responder[acao]?.(dados)) ?? {}), { headers: { "Content-Type": "application/json" } });
   };
   window.PREVIA = true;
   try { localStorage.removeItem("corte-previa"); } catch { /* tudo bem */ }
