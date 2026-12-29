@@ -13,8 +13,6 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
-from hub import lembrete_texto
-
 
 def _normalizar(texto: str) -> str:
     """Minúsculas, sem acento e sem o "jarvis" do começo."""
@@ -23,6 +21,14 @@ def _normalizar(texto: str) -> str:
     texto = re.sub(r"[^\w\s-]", " ", texto)
     texto = re.sub(r"^\s*(ei |e ai |oi |ok |hey )?(jarvis|jarbas|jarves)[\s,]*", "", texto)
     return re.sub(r"\s+", " ", texto).strip()
+
+
+# "Lembrete" e "me lembra" não são agenda nem comando pronto: quem resolve é o cérebro na nuvem
+_LEMBRETE = re.compile(r"\blembretes?\b|\bme (?:lembra|lembre|lembrar|relembra|relembre)\b|\blembr[ae][ -]me\b")
+
+
+def fala_de_lembrete(texto: str) -> bool:
+    return bool(_LEMBRETE.search(_normalizar(texto)))
 
 
 # A ordem importa: a primeira regra que bater ganha.
@@ -42,9 +48,10 @@ REGRAS: list[tuple[str, re.Pattern]] = [
 
 
 def sobre_memoria(texto: str) -> bool:
-    """"lembra que...", "esquece que...", "o que você sabe sobre mim" e o "sim"/"não" de uma confirmação."""
+    """"lembra que...", "esquece que...", "o que você sabe sobre mim", lembretes e o "sim"/"não" de uma confirmação."""
     t = _normalizar(texto)
-    return bool(re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
+    return bool(fala_de_lembrete(texto)
+                or re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
                 or re.search(r"\b(sabe|lembra) (sobre|de) mim\b", t)
                 or re.fullmatch(r"sim|nao|pode|pode sim|confirma|confirmo|isso|claro|melhor nao|deixa pra la", t))
 
@@ -53,8 +60,7 @@ def classificar(texto: str) -> str:
     normal = _normalizar(texto)
     if not normal:
         return "vazio"
-    # "cancela o lembrete" não é "para de falar"; "lembrete para ver o clima" não é o clima
-    if lembrete_texto.eh_lembrete(texto):
+    if fala_de_lembrete(texto):      # "cancela o lembrete" não é "parar de falar"
         return "pergunta"
     for acao, regra in REGRAS:
         if regra.search(normal):
