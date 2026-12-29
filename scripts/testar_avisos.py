@@ -99,8 +99,14 @@ class MemoriaFalsa:
         if x["situacao"] != "pendente" or x["quando"] != quando or quando > avisos.agora() + timedelta(minutes=2):
             return None
         x["situacao"] = "enviado"
-        self.chat.append(f"Lembrete: {x['titulo']}")
+        if not x.get("no_chat"):
+            self.chat.append(f"Lembrete: {x['titulo']}")
+        x["no_chat"] = True
         return {"id": i, "titulo": x["titulo"]}
+
+    def reabrir_lembrete(self, i, quando):
+        self.itens[i - 1]["situacao"] = "pendente"
+        return True
 
     def inscrever(self, aparelho_id, endpoint, p256dh, auth):
         self.aparelhos[endpoint] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth}
@@ -222,12 +228,28 @@ confere("envia para o que está bom", disparo(i, novo)[1] == {"enviados": 1})
 restam = sorted(mem.aparelhos)
 confere("apaga 404 e 410, mantém o resto", restam == ["https://web.push.apple.com/500", iphone["endpoint"]], restam)
 
+print("\nApple recusou")
+guardados, mem.aparelhos = mem.aparelhos, {iphone["endpoint"]: mem.aparelhos[iphone["endpoint"]]}
+i, conversa = mem.criar_lembrete("iphone", "nova tentativa", novo), len(mem.chat)
+for codigo in (429, 503):
+    erros[iphone["endpoint"]] = codigo
+    confere(f"{codigo}: pede nova tentativa e volta a pendente", disparo(i, novo)[0] == 503 and mem.itens[i - 1]["situacao"] == "pendente")
+del erros[iphone["endpoint"]]
+confere("na nova tentativa, envia", disparo(i, novo) == (200, {"enviados": 1}))
+confere("a mensagem do chat não se repete", len(mem.chat) == conversa + 1, mem.chat)
+mem.aparelhos = guardados
+
 print("\nMais de 7 dias")
 avisos.agora = lambda: AGORA
 longe = AGORA + timedelta(days=10)
 total = len(publicados)
 r = lembretes._salvar(s, "viagem", longe)["fala"]
-confere("não programa nem promete", len(publicados) == total and lembretes.SEM_AVISO in r, r)
+confere("não programa ainda, e diz quando vai programar", len(publicados) == total and "faltar uma semana" in r, r)
+disponivel, os.environ["CRON_SECRET"] = os.environ["CRON_SECRET"], ""
+r = lembretes._salvar(s, "viagem 2", longe)["fala"]
+confere("sem a rotina diária: não promete", lembretes.SEM_AVISO in r, r)
+os.environ["CRON_SECRET"] = disponivel
+mem.cancelar_lembrete(len(mem.itens))
 confere("rotina sem senha é recusada", avisos.diario(mem, "Bearer errado")[0] == 401)
 avisos.agora = lambda: AGORA + timedelta(days=4)
 avisos.diario(mem, "Bearer segredo-de-teste")
@@ -246,6 +268,9 @@ if os.environ.get("TESTE_POSTGRES"):
     confere("horário diferente não dispara", real.disparar_lembrete(i, passado - timedelta(minutes=1)) is None)
     confere("dispara uma vez", real.disparar_lembrete(i, passado) is not None)
     confere("só uma vez", real.disparar_lembrete(i, passado) is None)
+    confere("reabre e dispara de novo", real.reabrir_lembrete(i, passado) and real.disparar_lembrete(i, passado) is not None)
+    n = real._sql("SELECT count(*) AS n FROM conversas WHERE texto = 'Lembrete: teste-avisos'")[0]["n"]
+    confere("uma mensagem só no chat", n == 1, n)
     j = real.criar_lembrete("iphone", "teste-avisos", passado + timedelta(days=1))
     confere("lista o que falta programar", j in [x["id"] for x in real.lembretes_a_programar(passado + timedelta(days=6))])
     real.marcar_programado(j, passado + timedelta(days=1))

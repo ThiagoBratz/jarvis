@@ -139,7 +139,9 @@ def _perguntar_hora(titulo: str, dia: date | None, problema: str, id_lembrete: i
 
 def _aviso(s: dict, id_lembrete: int, quando: datetime, programado: datetime | None = None) -> str:
     """Programa a notificação. Só deixa de avisar que não notifica se der tudo certo."""
-    return "" if avisos.garantir(s["_memoria"], id_lembrete, quando, programado) else f" {SEM_AVISO}"
+    if avisos.garantir(s["_memoria"], id_lembrete, quando, programado):
+        return ""
+    return " O aviso fica programado quando faltar uma semana." if avisos.fica_para_depois(s["_memoria"], quando) else f" {SEM_AVISO}"
 
 
 def _salvar(s: dict, titulo: str, quando: datetime) -> dict:

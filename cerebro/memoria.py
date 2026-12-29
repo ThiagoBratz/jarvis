@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS lembretes (
     situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente', 'enviado', 'cancelado')));
 CREATE INDEX IF NOT EXISTS lembretes_pendentes ON lembretes (quando) WHERE situacao = 'pendente';
 ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS programado TIMESTAMPTZ;
+ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS no_chat BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS pendencias (
     aparelho TEXT PRIMARY KEY, quando TIMESTAMPTZ NOT NULL DEFAULT now(),
     acao TEXT NOT NULL, dados JSONB NOT NULL);
@@ -168,7 +169,7 @@ class Memoria:
                          "AND quando > now() - interval '1 day' ORDER BY quando LIMIT 200")
 
     def adiar_lembrete(self, id_lembrete: int, quando: datetime) -> bool:
-        return bool(self._sql("UPDATE lembretes SET quando = %s WHERE id = %s AND situacao = 'pendente' RETURNING id",
+        return bool(self._sql("UPDATE lembretes SET quando = %s, no_chat = false WHERE id = %s AND situacao = 'pendente' RETURNING id",
                               (quando, id_lembrete)))
 
     def cancelar_lembrete(self, id_lembrete: int) -> bool:
@@ -188,12 +189,19 @@ class Memoria:
 
         Disparo repetido, cancelado ou adiado (horário diferente) não acha nada."""
         linhas = self._sql(
-            "WITH d AS (UPDATE lembretes SET situacao = 'enviado' WHERE id = %s AND situacao = 'pendente' "
-            "AND quando = %s AND quando <= now() + interval '2 minutes' RETURNING id, titulo), "
+            "WITH v AS (SELECT id, no_chat FROM lembretes WHERE id = %s AND situacao = 'pendente' "
+            "AND quando = %s AND quando <= now() + interval '2 minutes' FOR UPDATE), "
+            "d AS (UPDATE lembretes l SET situacao = 'enviado', no_chat = true FROM v WHERE l.id = v.id "
+            "RETURNING l.id, l.titulo, v.no_chat AS repetido), "
             "c AS (INSERT INTO conversas (aparelho, papel, texto, especialista) "
-            "SELECT 'iphone', 'jarvis', 'Lembrete: ' || titulo, 'lembretes' FROM d) "
+            "SELECT 'iphone', 'jarvis', 'Lembrete: ' || titulo, 'lembretes' FROM d WHERE NOT repetido) "
             "SELECT id, titulo FROM d", (id_lembrete, quando))
         return linhas[0] if linhas else None
+
+    def reabrir_lembrete(self, id_lembrete: int, quando: datetime) -> bool:
+        """A notificação não saiu: volta a pendente, para a nova tentativa do QStash."""
+        return bool(self._sql("UPDATE lembretes SET situacao = 'pendente' WHERE id = %s AND quando = %s "
+                              "AND situacao = 'enviado' RETURNING id", (id_lembrete, quando)))
 
     def inscrever(self, id_aparelho: int, endpoint: str, p256dh: str, auth: str) -> None:
         self._sql("INSERT INTO inscricoes (endpoint, aparelho_id, p256dh, auth) VALUES (%s, %s, %s, %s) "

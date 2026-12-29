@@ -37,6 +37,7 @@
       chave = (await api("push_chave")).chave || "";
       if (!chave) return mostrar("As notificações ainda não foram configuradas no servidor.");
       botao.disabled = false;
+      mostrar("");
       if (Notification.permission !== "granted") return;
       const atual = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
       if (atual) await guardar(atual);

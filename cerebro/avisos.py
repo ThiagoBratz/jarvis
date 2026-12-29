@@ -88,6 +88,15 @@ def garantir(mem, id_lembrete: int, quando: datetime, programado: datetime | Non
         return False
 
 
+def fica_para_depois(mem, quando: datetime) -> bool:
+    """Longe demais para o QStash, mas a rotina diária vai programar: dá para dizer isso."""
+    try:
+        return configurado() and bool(_env("CRON_SECRET")) and quando > agora() + JANELA and bool(mem.inscricoes())
+    except Exception as erro:  # noqa: BLE001
+        log.warning("avisos: %s", type(erro).__name__)
+        return False
+
+
 def programar_pendentes(mem) -> int:
     """Os lembretes dos próximos dias que ainda não têm disparo (inclui os da parte 1)."""
     if not configurado():
@@ -177,7 +186,7 @@ def disparar(mem, corpo: bytes, assinatura: str) -> tuple[int, dict]:
     if not x:       # já enviado, cancelado ou adiado
         return 200, {"ignorado": True}
     dados = {"titulo": x["titulo"], "texto": f"Lembrete: {x['titulo']}", "tag": f"lembrete-{id_lembrete}"}
-    enviados = 0
+    enviados = recusados = 0
     for i in inscricoes:
         codigo = _empurrar(i, dados)
         if codigo == 0:
@@ -188,7 +197,12 @@ def disparar(mem, corpo: bytes, assinatura: str) -> tuple[int, dict]:
             except Exception as erro:  # noqa: BLE001
                 log.warning("avisos: %s", type(erro).__name__)
         else:
+            recusados += codigo == 429 or codigo >= 500
             log.warning("avisos: notificação falhou (%s)", codigo)
+    # O servidor da Apple recusou por excesso ou defeito: com certeza não chegou, então o QStash tenta de novo.
+    # Sem resposta (-1) pode ter chegado: não repete.
+    if recusados and not enviados and mem.reabrir_lembrete(id_lembrete, quando):
+        return 503, {"erro": "Notificação recusada, tentar de novo."}
     return 200, {"enviados": enviados}
 
 
