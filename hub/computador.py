@@ -3,6 +3,7 @@
     "aumenta o volume", "volume em 40", "tira o som"
     "bloqueia a tela"
     "abre a calculadora", "abre o VS Code"
+    "modo estudo" (VS Code, site da Alura e volume em 30)
 
 Segurança: "abre X" só abre o que JÁ está no Menu Iniciar do Windows (ou na
 lista curta abaixo). Nunca vira linha de comando, e desinstaladores ficam de
@@ -27,6 +28,7 @@ DO_WINDOWS = {
 }
 APELIDOS = {"vscode": "visual studio code", "vs code": "visual studio code", "code": "visual studio code",
             "chrome": "google chrome", "navegador": "brave", "zap": "whatsapp"}
+SITE_DE_ESTUDO = "https://cursos.alura.com.br"   # endereço fixo: nunca vem do que foi falado
 # Nomes que já são cenas do JARVIS: "abre a agenda" mostra a agenda, não um programa
 CENAS = re.compile(r"\b(agenda|clima|tempo|noticias?|e[\s-]?mails?|tarefas?|briefing|notion|jarvis|spotify|musica)\b")
 PROIBIDOS = re.compile(r"\b(uninstall|desinstalar?|remover|uninst)\b")
@@ -77,6 +79,8 @@ def validar(c: dict) -> dict | None:
 def classificar(texto: str) -> dict | None:
     t = _normalizar(texto)
     t = re.sub(r"^(por favor|pode)\s+", "", t)
+    if re.fullmatch(r"(?:(?:ativar|ativa|ative) (?:o )?)?modo (?:de )?estudo", t):
+        return {"acao": "modo_estudo"}
     if re.fullmatch(r"(?:bloqueia|bloquear|bloqueie|trava|tranca)(?: (?:a|o|meu))?(?: (?:tela|pc|computador|windows))?", t):
         return {"acao": "bloquear"}
     if re.fullmatch(r"(?:muta|mutar|tira o som|corta o som|sem som|deixa mudo|desmuta|volta o som|liga o som)", t):
@@ -178,11 +182,29 @@ def _mixer(usar):
             ctypes.windll.ole32.CoUninitialize()
 
 
+def _modo_estudo() -> str:
+    """VS Code + site de estudo + volume em 30. Um passo que falha não impede os outros."""
+    falhas = []
+    if not executar({"acao": "abrir", "nome": "vs code"}).startswith("Abrindo"):
+        falhas.append("abrir o VS Code")
+    try:
+        os.startfile(SITE_DE_ESTUDO)                 # noqa: S606 - abre no navegador padrão
+    except OSError:
+        falhas.append("abrir o site da Alura")
+    if executar({"acao": "volume", "nivel": 30}) != "Volume em 30.":
+        falhas.append("colocar o volume em 30")
+    if falhas:
+        return f"Modo estudo ativado, mas não consegui {' nem '.join(falhas)}."
+    return "Modo estudo ativado."
+
+
 def executar(c: dict) -> str:
     """Faz o pedido e devolve a frase para falar."""
     if os.name != "nt":
         return "Isso só funciona no Windows."
     acao = c["acao"]
+    if acao == "modo_estudo":
+        return _modo_estudo()
     if acao == "bloquear":
         import ctypes
         return "Bloqueando a tela." if ctypes.windll.user32.LockWorkStation() else "Não consegui bloquear a tela."
