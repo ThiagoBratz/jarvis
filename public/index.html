@@ -14,6 +14,7 @@
   <link rel="apple-touch-icon" href="/icone-180.png">
   <link rel="icon" href="/icone-192.png">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/luzes.css">
 </head>
 <body data-orbe="parado">
   <!-- Conectar o aparelho (só na primeira vez) -->
@@ -66,17 +67,19 @@
   <!-- Menu da esquerda -->
   <dialog id="menu" class="gaveta" aria-label="Menu">
     <nav>
+      <button id="menu-luzes" data-secao="luzes">Luzes</button>
       <button data-secao="memoria">Memória</button>
       <button data-secao="aparelhos">Aparelhos</button>
       <button data-secao="ajustes">Ajustes</button>
     </nav>
   </dialog>
 
-  <!-- Memória, aparelhos e ajustes: a mesma folha, mostrando uma parte de cada vez -->
+  <!-- Luzes, memória, aparelhos e ajustes: a mesma folha, mostrando uma parte de cada vez -->
   <dialog id="memoria" class="folha">
     <div class="folha-topo"><h2 id="titulo-folha">Memória</h2><button id="fechar-memoria" class="icone" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="folha-corpo">
       <p id="erro-folha" class="erro" role="alert"></p>
+      <section data-secao="luzes"><p id="aviso-luzes" aria-live="polite"></p><div id="lista-luzes" class="luzes"></div></section>
       <section data-secao="memoria"><h3>O que eu sei sobre você</h3><ul id="lista-fatos"></ul></section>
       <section data-secao="memoria"><h3>O que eu fiz</h3><ul id="lista-registro"></ul></section>
       <section data-secao="aparelhos"><h3>Aparelhos conectados</h3><ul id="lista-aparelhos"></ul></section>
@@ -113,5 +116,6 @@
   <script src="/app.js"></script>
   <script src="/avisos.js"></script>
   <script src="/teclado.js"></script>
+  <script src="/luzes.js"></script>
 </body>
 </html>
