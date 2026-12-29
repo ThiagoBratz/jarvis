@@ -59,22 +59,101 @@ async function abrirApp() {
   $("app").hidden = false;
   if (!orbeLigado) { orbeLigado = true; Orbe.iniciar($("orbe"), { aoClicar: tocarMicrofone }); }
   $("estado").textContent = "";
-  mostrarInicio();
   await atualizarConversa();
+  mostrarInicio();
 }
 
-// Sem mensagens na tela, aparece a tela inicial (saudação, orbe e sugestões)
+// Sem mensagens na tela, aparecem a saudação e as sugestões
 function mostrarInicio() {
   const hora = new Date().getHours();
   const oi = hora >= 5 && hora < 12 ? "Bom dia" : hora >= 12 && hora < 18 ? "Boa tarde" : "Boa noite";
   $("saudacao").textContent = `${oi}, Thiago`;
   $("app").classList.toggle("vazia", !$("conversa").childElementCount);
+  mostrarDescer();
 }
 
-function noFim() { const c = $("conversa"); c.scrollTop = c.scrollHeight; }
+function noFim() { const c = $("conversa"); c.scrollTop = c.scrollHeight; mostrarDescer(); }
 
-function mensagem(papel, texto, nota = "") {
-  const m = el("div", { className: `msg ${papel}` }, el("span", { textContent: texto }), nota && el("small", { textContent: nota }));
+// O botão de descer só aparece quando a conversa está rolada para cima
+function mostrarDescer() {
+  const c = $("conversa");
+  $("descer").hidden = c.scrollHeight - c.scrollTop - c.clientHeight < 120;
+}
+$("conversa").addEventListener("scroll", mostrarDescer, { passive: true });
+$("descer").addEventListener("click", noFim);
+
+function nomeDoDia(data) {
+  const hoje = new Date();
+  const ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+  if (data.toDateString() === hoje.toDateString()) return "Hoje";
+  if (data.toDateString() === ontem.toDateString()) return "Ontem";
+  return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+// Coloca o separador quando a mensagem é de um dia diferente da anterior
+function separarDia(data) {
+  const separadores = [...$("conversa").querySelectorAll(".dia")];
+  separadores.forEach((s) => { s.textContent = nomeDoDia(new Date(s.dataset.dia)); });
+  const dia = data.toDateString();
+  if (separadores.at(-1)?.dataset.dia === dia) return;
+  const separador = el("p", { className: "dia", textContent: nomeDoDia(data) });
+  separador.dataset.dia = dia;
+  $("conversa").append(separador);
+}
+
+// Negrito e listas. Tudo entra como texto: nada do que a IA escreve vira HTML.
+function comNegrito(no, linha) {
+  linha.split(/\*\*(.+?)\*\*/g).forEach((parte, i) => {
+    if (parte) no.append(i % 2 ? el("strong", { textContent: parte }) : parte);
+  });
+  return no;
+}
+
+function formatar(texto) {
+  const caixa = el("div", { className: "texto" });
+  let lista = null, espaco = false;
+  const por = (no) => {
+    if (espaco && caixa.childElementCount) no.className = "espaco";
+    espaco = false;
+    caixa.append(no);
+    return no;
+  };
+  for (const linha of texto.split("\n")) {
+    const item = linha.match(/^\s*(?:[-*•]|(\d{1,2})[.)])\s+(.*)$/);
+    if (item) {
+      const tag = item[1] ? "ol" : "ul";
+      if (lista?.tagName !== tag.toUpperCase()) {
+        lista = por(el(tag));
+        if (item[1]) lista.start = Number(item[1]);
+      }
+      lista.append(comNegrito(el("li"), item[2]));
+      continue;
+    }
+    lista = null;
+    if (linha.trim()) por(comNegrito(el("p"), linha));
+    else espaco = true;
+  }
+  return caixa;
+}
+
+function mensagem(papel, texto, { nota = "", quando = Date.now() } = {}) {
+  const data = new Date(quando);
+  separarDia(data);
+  const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const m = el("div", { className: `msg ${papel}` },
+    papel === "jarvis" ? formatar(texto) : el("span", { textContent: texto }),
+    el("small", { className: "hora", textContent: [nota, hora].filter(Boolean).join(" · ") }));
+  $("conversa").append(m);
+  mostrarInicio();
+  noFim();
+  return m;
+}
+
+// Balão com três pontinhos enquanto o Jarvis pensa
+function digitando() {
+  const m = el("div", { className: "msg jarvis digitando" }, el("i"), el("i"), el("i"));
+  m.setAttribute("role", "status");
+  m.setAttribute("aria-label", "Jarvis está digitando");
   $("conversa").append(m);
   mostrarInicio();
   noFim();
@@ -91,13 +170,14 @@ async function atualizarConversa() {
   if (ocupado) return;
   try {
     const { conversas } = await api("historico");
-    const id = conversas.at(-1)?.id ?? 0;
+    // Inclui o dia de hoje: depois da meia-noite, "Hoje" precisa virar "Ontem"
+    const id = `${conversas.at(-1)?.id ?? 0}|${new Date().toDateString()}`;
     if (id === ultimoId || ocupado) return;
     ultimoId = id;
     $("conversa").replaceChildren();
     for (const c of conversas.filter((c) => c.id > corte)) {
-      const quando = new Date(c.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-      mensagem(c.papel, c.texto, c.papel === "thiago" ? `${APARELHOS[c.aparelho] || c.aparelho}, ${quando}` : "");
+      const outro = c.papel === "thiago" && c.aparelho !== "iphone";
+      mensagem(c.papel, c.texto, { quando: c.quando, nota: outro ? APARELHOS[c.aparelho] || c.aparelho : "" });
     }
     mostrarInicio();
   } catch (erro) { if (!$("app").hidden) $("estado").textContent = erro.message; }
@@ -124,19 +204,22 @@ async function enviar(texto) {
   ocupado = true;
   document.querySelectorAll(".escolha").forEach((n) => n.remove());
   mensagem("thiago", texto);
+  const pensando = digitando();
   Orbe.estado = "pensando";
-  $("estado").textContent = "Pensando…";
+  $("estado").textContent = "";
   try {
     const r = await api("conversar", { texto });
-    const m = mensagem("jarvis", r.fala, r.fontes?.length ? `Pesquisei em ${r.fontes.join(" e ")}` : "");
+    pensando.remove();
+    const m = mensagem("jarvis", r.fala, { nota: r.fontes?.length ? `Pesquisei em ${r.fontes.join(" e ")}` : "" });
     if (r.confirmar) {
-      m.append(el("div", { className: "escolha" },
+      m.insertBefore(el("div", { className: "escolha" },
         el("button", { textContent: "Sim", onclick: () => enviar("sim") }),
-        el("button", { textContent: "Não", onclick: () => enviar("não") })));
+        el("button", { textContent: "Não", onclick: () => enviar("não") })), m.querySelector(".hora"));
       noFim();
     }
     falar(r.fala);
   } catch (erro) {
+    pensando.remove();
     mensagem("jarvis", erro.message).classList.add("falha");
     parado();
   } finally {
@@ -199,6 +282,7 @@ function liberarVoz() {
 function falar(texto) {
   if (!vozLigada || !window.speechSynthesis) return parado();
   speechSynthesis.cancel();
+  texto = texto.replace(/\*\*/g, "");      // não ler os asteriscos do negrito
   const fala = new SpeechSynthesisUtterance(texto);
   fala.lang = "pt-BR";
   const vozes = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-") === "pt-BR");
