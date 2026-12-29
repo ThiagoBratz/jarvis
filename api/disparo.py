@@ -1,4 +1,4 @@
-"""O QStash chama aqui na hora de cada lembrete: POST /api/disparo (assinado)."""
+"""O QStash chama aqui na hora de cada lembrete e do aviso das 9h: POST /api/disparo (assinado)."""
 
 from __future__ import annotations
 
@@ -29,8 +29,11 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - nome exigido pela Vercel
             return self._responder(400, {"erro": "Tamanho inválido."})
         corpo = self.rfile.read(tamanho)
         try:
-            mem = nucleo.memoria(alexa.segredos())
-            self._responder(*avisos.disparar(mem, corpo, self.headers.get("Upstash-Signature", "")))
+            segredos = alexa.segredos()
+            mem = nucleo.memoria(segredos)
+            tentativa = self.headers.get("Upstash-Retried", "0")
+            self._responder(*avisos.disparar(mem, corpo, self.headers.get("Upstash-Signature", ""),
+                                             segredos, int(tentativa) if tentativa.isdigit() else 0))
         except Exception as erro:  # noqa: BLE001 - 500 faz o QStash tentar de novo
             alexa.log.warning("disparo: %s", type(erro).__name__)
             self._responder(500, {"erro": "Deu erro aqui dentro."})

@@ -1,4 +1,4 @@
-"""Rotina diária da Vercel: programa os lembretes que entraram nos próximos 7 dias."""
+"""Rotina diária da Vercel: programa o aviso das 9h e os lembretes dos próximos 7 dias."""
 
 from __future__ import annotations
 

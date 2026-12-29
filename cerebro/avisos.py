@@ -19,7 +19,7 @@ import logging
 import os
 import time
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 log = logging.getLogger("cerebro")
@@ -58,10 +58,14 @@ def chave_publica() -> str:
 # ------------------------------------------------------------- programar
 def publicar(id_lembrete: int, quando: datetime) -> bool:
     """Pede ao QStash para chamar /api/disparo na hora do lembrete."""
+    return _publicar({"id": id_lembrete, "quando": quando.isoformat()}, quando)
+
+
+def _publicar(corpo: dict, quando: datetime) -> bool:
     base = (_env("QSTASH_URL") or "https://qstash.upstash.io").rstrip("/")
     pedido = urllib.request.Request(
         f"{base}/v2/publish/{url_disparo()}", method="POST",
-        data=json.dumps({"id": id_lembrete, "quando": quando.isoformat()}).encode(),
+        data=json.dumps(corpo).encode(),
         headers={"Authorization": f"Bearer {_env('QSTASH_TOKEN')}", "Content-Type": "application/json",
                  "Upstash-Not-Before": str(int(quando.timestamp())), "Upstash-Retries": "3"})
     try:
@@ -108,6 +112,17 @@ def programar_pendentes(mem) -> int:
         mem.marcar_programado(x["id"], x["quando"])
         feitos += 1
     return feitos
+
+
+def programar_agenda() -> bool:
+    """O aviso das 9h de hoje. Rodar duas vezes não duplica: o disparo só vale uma vez por dia."""
+    from cerebro import agenda_do_dia as manha
+    dia = agora().astimezone(manha.FUSO).date()
+    quando = manha.horario(dia)
+    if not configurado() or quando <= agora():
+        return False
+    corpo = {"tipo": "agenda", "dia": dia.isoformat()}
+    return _publicar(corpo, quando) or _publicar(corpo, quando)
 
 
 def inscrever(mem, id_aparelho: int, inscricao) -> bool:
@@ -171,21 +186,8 @@ def _empurrar(inscricao: dict, dados: dict) -> int:
         return -1
 
 
-def disparar(mem, corpo: bytes, assinatura: str) -> tuple[int, dict]:
-    url = url_disparo()
-    if not url or not assinatura_valida(corpo, assinatura, url):
-        return 401, {"erro": "Assinatura inválida."}
-    try:
-        d = json.loads(corpo)
-        id_lembrete, quando = int(d["id"]), datetime.fromisoformat(d["quando"])
-    except (ValueError, KeyError, TypeError):
-        return 400, {"erro": "Pedido inválido."}
-    # Lê os aparelhos ANTES de marcar como enviado: se o banco falhar, o QStash tenta de novo
-    inscricoes = mem.inscricoes()
-    x = mem.disparar_lembrete(id_lembrete, quando)
-    if not x:       # já enviado, cancelado ou adiado
-        return 200, {"ignorado": True}
-    dados = {"titulo": x["titulo"], "texto": f"Lembrete: {x['titulo']}", "tag": f"lembrete-{id_lembrete}"}
+def _avisar_todos(mem, inscricoes: list[dict], dados: dict) -> tuple[int, bool]:
+    """(quantos celulares receberam, vale tentar de novo?)."""
     enviados = recusados = 0
     for i in inscricoes:
         codigo = _empurrar(i, dados)
@@ -201,7 +203,57 @@ def disparar(mem, corpo: bytes, assinatura: str) -> tuple[int, dict]:
             log.warning("avisos: notificação falhou (%s)", codigo)
     # O servidor da Apple recusou por excesso ou defeito: com certeza não chegou, então o QStash tenta de novo.
     # Sem resposta (-1) pode ter chegado: não repete.
-    if recusados and not enviados and mem.reabrir_lembrete(id_lembrete, quando):
+    return enviados, bool(recusados and not enviados)
+
+
+def _disparar_agenda(mem, segredos: dict, texto_dia: str, tentativa: int) -> tuple[int, dict]:
+    """O aviso das 9h (cerebro/agenda_do_dia.py)."""
+    from cerebro import agenda_do_dia as manha
+    try:
+        dia = date.fromisoformat(texto_dia)
+    except ValueError:
+        return 400, {"erro": "Pedido inválido."}
+    momento = agora().astimezone(manha.FUSO)
+    if momento.date() != dia or momento < manha.horario(dia) - timedelta(minutes=2):
+        return 200, {"ignorado": True}
+    inscricoes = mem.inscricoes()
+    try:
+        chat, curto = manha.montar(manha.eventos_de(segredos, dia), dia)
+    except Exception as erro:  # noqa: BLE001 - Google fora do ar
+        log.warning("agenda do dia: %s", type(erro).__name__)
+        if tentativa < 2:
+            return 503, {"erro": "Agenda fora do ar, tentar de novo."}
+        chat, curto = manha.sem_leitura(dia)
+    if not mem.registrar_aviso_do_dia(dia, chat):       # já enviado hoje
+        return 200, {"ignorado": True}
+    enviados, repetir = _avisar_todos(mem, inscricoes, {"titulo": "Bom dia, Thiago!", "texto": curto, "tag": f"agenda-{dia}"})
+    if repetir:
+        mem.reabrir_aviso_do_dia(dia)
+        return 503, {"erro": "Notificação recusada, tentar de novo."}
+    return 200, {"enviados": enviados}
+
+
+def disparar(mem, corpo: bytes, assinatura: str, segredos: dict | None = None, tentativa: int = 0) -> tuple[int, dict]:
+    url = url_disparo()
+    if not url or not assinatura_valida(corpo, assinatura, url):
+        return 401, {"erro": "Assinatura inválida."}
+    try:
+        d = json.loads(corpo)
+        da_agenda = d.get("tipo") == "agenda"
+        if not da_agenda:
+            id_lembrete, quando = int(d["id"]), datetime.fromisoformat(d["quando"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return 400, {"erro": "Pedido inválido."}
+    if da_agenda:
+        return _disparar_agenda(mem, segredos or {}, str(d.get("dia")), tentativa)
+    # Lê os aparelhos ANTES de marcar como enviado: se o banco falhar, o QStash tenta de novo
+    inscricoes = mem.inscricoes()
+    x = mem.disparar_lembrete(id_lembrete, quando)
+    if not x:       # já enviado, cancelado ou adiado
+        return 200, {"ignorado": True}
+    dados = {"titulo": x["titulo"], "texto": f"Lembrete: {x['titulo']}", "tag": f"lembrete-{id_lembrete}"}
+    enviados, repetir = _avisar_todos(mem, inscricoes, dados)
+    if repetir and mem.reabrir_lembrete(id_lembrete, quando):
         return 503, {"erro": "Notificação recusada, tentar de novo."}
     return 200, {"enviados": enviados}
 
@@ -210,4 +262,4 @@ def diario(mem, autorizacao: str) -> tuple[int, dict]:
     segredo = _env("CRON_SECRET")
     if not segredo or not hmac.compare_digest(autorizacao.encode(), f"Bearer {segredo}".encode()):
         return 401, {"erro": "Não autorizado."}
-    return 200, {"programados": programar_pendentes(mem)}
+    return 200, {"programados": programar_pendentes(mem), "agenda": programar_agenda()}

@@ -9,6 +9,7 @@ Tabelas:
     aparelhos   quem pode falar com ele (só o hash da chave, nunca a chave)
     codigos     códigos de uso único para conectar um celular (valem 10 min)
     tentativas  códigos errados, para travar quem fica chutando
+    avisos_do_dia  os dias em que o aviso das 9h já saiu (para não repetir)
     inscricoes  celulares que recebem notificação (somem junto com o aparelho)
 
 O banco "dorme" depois de 5 min parado e acorda na primeira consulta. Se ele
@@ -22,7 +23,7 @@ import json
 import re
 import secrets
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import psycopg
@@ -61,6 +62,8 @@ CREATE TABLE IF NOT EXISTS inscricoes (
     endpoint TEXT PRIMARY KEY, criado TIMESTAMPTZ NOT NULL DEFAULT now(),
     aparelho_id BIGINT NOT NULL REFERENCES aparelhos(id) ON DELETE CASCADE,
     p256dh TEXT NOT NULL, auth TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS avisos_do_dia (
+    dia DATE PRIMARY KEY, situacao TEXT NOT NULL DEFAULT 'enviado' CHECK (situacao IN ('enviado', 'falhou')));
 """
 
 # Sem letras e números parecidos (0/O, 1/I/L), para ler na tela e digitar no celular
@@ -202,6 +205,17 @@ class Memoria:
         """A notificação não saiu: volta a pendente, para a nova tentativa do QStash."""
         return bool(self._sql("UPDATE lembretes SET situacao = 'pendente' WHERE id = %s AND quando = %s "
                               "AND situacao = 'enviado' RETURNING id", (id_lembrete, quando)))
+
+    def registrar_aviso_do_dia(self, dia: date, texto: str) -> bool:
+        """Marca o dia e põe a mensagem no chat. False se já saiu hoje. Nova tentativa não repete a mensagem."""
+        return bool(self._sql(
+            "WITH a AS (INSERT INTO avisos_do_dia (dia) VALUES (%s) ON CONFLICT (dia) DO UPDATE SET situacao = 'enviado' "
+            "WHERE avisos_do_dia.situacao = 'falhou' RETURNING dia, xmax = 0 AS novo), "
+            "c AS (INSERT INTO conversas (aparelho, papel, texto, especialista) "
+            "SELECT 'iphone', 'jarvis', %s, 'agenda' FROM a WHERE novo) SELECT dia FROM a", (dia, texto[:4000])))
+
+    def reabrir_aviso_do_dia(self, dia: date) -> None:
+        self._sql("UPDATE avisos_do_dia SET situacao = 'falhou' WHERE dia = %s", (dia,))
 
     def inscrever(self, id_aparelho: int, endpoint: str, p256dh: str, auth: str) -> None:
         self._sql("INSERT INTO inscricoes (endpoint, aparelho_id, p256dh, auth) VALUES (%s, %s, %s, %s) "
