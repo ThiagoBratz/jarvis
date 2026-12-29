@@ -4,6 +4,7 @@
     "bloqueia a tela"
     "abre a calculadora", "abre o VS Code"
     "modo estudo" (VS Code, site da Alura e volume em 30)
+    "modo foco" (VS Code e som mudo)
 
 Segurança: "abre X" só abre o que JÁ está no Menu Iniciar do Windows (ou na
 lista curta abaixo). Nunca vira linha de comando, e desinstaladores ficam de
@@ -81,6 +82,8 @@ def classificar(texto: str) -> dict | None:
     t = re.sub(r"^(por favor|pode)\s+", "", t)
     if re.fullmatch(r"(?:(?:ativar|ativa|ative) (?:o )?)?modo (?:de )?estudo", t):
         return {"acao": "modo_estudo"}
+    if re.fullmatch(r"(?:(?:ativar|ativa|ative) (?:o )?)?modo (?:de )?foco", t):
+        return {"acao": "modo_foco"}
     if re.fullmatch(r"(?:bloqueia|bloquear|bloqueie|trava|tranca)(?: (?:a|o|meu))?(?: (?:tela|pc|computador|windows))?", t):
         return {"acao": "bloquear"}
     if re.fullmatch(r"(?:muta|mutar|tira o som|corta o som|sem som|deixa mudo|desmuta|volta o som|liga o som)", t):
@@ -198,6 +201,58 @@ def _modo_estudo() -> str:
     return "Modo estudo ativado."
 
 
+def _vs_code_para_frente() -> bool | None:
+    """Traz para a frente a janela do VS Code que já está aberta (sem criar outra).
+
+    None: não há janela aberta. True/False: conseguiu ou não trazer para a frente.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    janelas: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def olhar(janela, _):
+        titulo = ctypes.create_unicode_buffer(512)
+        user32.GetWindowTextW(janela, titulo, 512)
+        if user32.IsWindowVisible(janela) and titulo.value.endswith("Visual Studio Code"):
+            janelas.append(janela)
+        return True
+
+    user32.EnumWindows(olhar, 0)
+    if not janelas:
+        return None
+    janela = janelas[0]                              # a primeira é a usada por último
+    if user32.IsIconic(janela):
+        user32.ShowWindow(janela, 9)                 # 9 = restaurar a janela minimizada
+    # O Windows só deixa trocar a janela da frente logo depois de uma tecla: aperta e solta o Alt
+    user32.keybd_event(0x12, 0, 0, 0)
+    try:
+        return bool(user32.SetForegroundWindow(janela))
+    finally:
+        user32.keybd_event(0x12, 0, 2, 0)
+
+
+def _modo_foco() -> str:
+    """VS Code na frente + som mudo. Não fecha nada. Um passo que falha não impede o outro."""
+    falhas = []
+    na_frente = _vs_code_para_frente()
+    if na_frente is None:
+        if not executar({"acao": "abrir", "nome": "vs code"}).startswith("Abrindo"):
+            falhas.append("abrir o VS Code")
+    elif not na_frente:
+        falhas.append("trazer o VS Code para a frente")
+    try:
+        # mudo() inverte o som: se já estava mudo, a primeira chamada liga, e a segunda muta de novo
+        _mixer(lambda ler, mudar, mudo: mudo() or mudo())
+    except Exception:  # noqa: BLE001 - sem saída de som, por exemplo
+        falhas.append("tirar o som")
+    if falhas:
+        return f"Modo foco ativado, mas não consegui {' nem '.join(falhas)}."
+    return "Modo foco ativado."
+
+
 def executar(c: dict) -> str:
     """Faz o pedido e devolve a frase para falar."""
     if os.name != "nt":
@@ -205,6 +260,8 @@ def executar(c: dict) -> str:
     acao = c["acao"]
     if acao == "modo_estudo":
         return _modo_estudo()
+    if acao == "modo_foco":
+        return _modo_foco()
     if acao == "bloquear":
         import ctypes
         return "Bloqueando a tela." if ctypes.windll.user32.LockWorkStation() else "Não consegui bloquear a tela."
