@@ -1,5 +1,5 @@
 // Guarda só a "casca" do app (para abrir rápido e sem internet). A API nunca é guardada.
-const CACHE = "jarvis-6.3";
+const CACHE = "jarvis-6.4";
 const CASCA = ["/", "/app.css", "/app.js", "/teclado.js", "/orbe.js", "/manifest.webmanifest", "/icone-192.png"];
 self.addEventListener("install", (ev) => { ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCA)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (ev) => {

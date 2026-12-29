@@ -53,8 +53,23 @@ def classificar(texto: str) -> str:
         return "vazio"
     for acao, regra in REGRAS:
         if regra.search(normal):
-            return acao
+            # Só "minha agenda", "o que eu tenho amanhã"... Semana, mês, "quando é", "tô livre": a IA entende
+            return "pergunta" if acao == "agenda" and not agenda_simples(normal) else acao
     return "pergunta"
+
+
+_ENFEITE = set("a o as os e que eu tenho tem na no da do de pra para em meu minha meus minhas quais qual sao me mostra "
+               "mostrar ve ver diz fala como ta esta agenda compromisso compromissos marcado marcada algum alguma "
+               "fazer dia feira hoje amanha depois por favor quero".split())
+
+
+def agenda_simples(texto: str) -> bool:
+    """A frase pede um dia só, sem mais nada? Aí a regra resolve sem gastar a IA."""
+    return all(p in _ENFEITE or p in DIAS_SEMANA or p.isdigit() for p in re.split(r"[\s-]+", _normalizar(texto)) if p)
+
+
+def fala_de_agenda(texto: str) -> bool:
+    return bool(dict(REGRAS)["agenda"].search(_normalizar(texto)))
 
 
 DIAS_SEMANA = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
@@ -89,6 +104,59 @@ def resolver_dia(texto: str, hoje: date | None = None) -> date:
             if alvo >= hoje:
                 return alvo
     return hoje
+
+
+_MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto",
+          "setembro", "outubro", "novembro", "dezembro"]
+
+
+def _mes(ano: int, mes: int) -> tuple[date, date]:
+    """Primeiro e último dia do mês (mes pode passar de 12: vira o ano)."""
+    ano, mes = ano + (mes - 1) // 12, (mes - 1) % 12 + 1
+    return date(ano, mes, 1), date(ano + mes // 12, mes % 12 + 1, 1) - timedelta(days=1)
+
+
+def periodos(hoje: date | None = None) -> dict[str, tuple[date, date]]:
+    """Datas prontas dos períodos que a gente fala. A conta é feita aqui, nunca pela IA."""
+    hoje = hoje or date.today()
+    segunda = hoje - timedelta(days=hoje.weekday())
+    dias = lambda a, b: (segunda + timedelta(days=a), segunda + timedelta(days=b))  # noqa: E731
+    return {
+        "esta semana": (hoje, dias(0, 6)[1]), "semana que vem": dias(7, 13), "semana passada": dias(-7, -1),
+        "este fim de semana": (max(hoje, dias(5, 6)[0]), dias(5, 6)[1]),
+        "este mês": (hoje, _mes(hoje.year, hoje.month)[1]), "mês que vem": _mes(hoje.year, hoje.month + 1),
+        "este ano": (hoje, date(hoje.year, 12, 31)), "ano que vem": (date(hoje.year + 1, 1, 1), date(hoje.year + 1, 12, 31)),
+    }
+
+
+def periodo_pedido(texto: str, hoje: date | None = None) -> tuple[date, date]:
+    """Reserva para quando a IA não responde ou não diz o período. Sem período na frase: próximos 7 dias."""
+    hoje = hoje or date.today()
+    t, p = _normalizar(texto), periodos(hoje)
+    vem = r"(que vem|proxim[oa]|seguinte)"
+    if re.search(r"\b(fim|final) de semana\b", t):
+        return p["este fim de semana"]
+    for nome, chave in (("semana", "semana que vem"), ("mes", "mês que vem"), ("ano", "ano que vem")):
+        if re.search(rf"\b({nome} {vem}|{vem} {nome})\b", t):
+            return p[chave]
+    if re.search(r"\bsemana passada\b", t):
+        return p["semana passada"]
+    achou = re.search(r"\bproximos (\d{1,3}) dias\b", t)
+    if achou:
+        return hoje, hoje + timedelta(days=int(achou.group(1)))
+    achou = re.search(rf"\b(?:dia )?(?:(\d{{1,2}}) de )?({'|'.join(_MESES)})\b", t)
+    if achou:
+        mes = _MESES.index(achou.group(2)) + 1
+        inicio, fim = _mes(hoje.year + (mes < hoje.month), mes)
+        if achou.group(1) and 1 <= int(achou.group(1)) <= fim.day:
+            return (inicio.replace(day=int(achou.group(1))),) * 2
+        return max(inicio, hoje), fim
+    for nome, chave in (("semana", "esta semana"), ("mes", "este mês"), ("ano", "este ano")):
+        if re.search(rf"\b{nome}\b", t):
+            return p[chave]
+    if re.search(rf"\b(hoje|amanha|dia \d|{'|'.join(DIAS_SEMANA)})\b", t):
+        return (resolver_dia(texto, hoje),) * 2
+    return hoje, hoje + timedelta(days=6)
 
 
 def dia_pedido(texto: str, hoje: date | None = None) -> str:

@@ -182,15 +182,11 @@ def _quando(campo: dict) -> tuple[datetime, bool]:
     return datetime.combine(d, datetime.min.time()).astimezone(), True
 
 
-def ler_agenda(agora: datetime | None = None) -> dict:
-    """Mesmo formato do agenda_ics.eventos_do_ics (hoje, amanha, dias), mais o
-    "id" de cada evento (para poder apagar)."""
-    agora = (agora or datetime.now()).astimezone()
-    inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
-    fim = inicio_hoje + timedelta(days=DIAS)
+def _baixar(inicio: datetime, fim: datetime) -> list[dict]:
+    """Todos os eventos entre dois momentos, do jeito que o Google manda."""
     itens, pagina = [], None
     while True:
-        params = {"timeMin": inicio_hoje.isoformat(), "timeMax": fim.isoformat(), "singleEvents": "true",
+        params = {"timeMin": inicio.isoformat(), "timeMax": fim.isoformat(), "singleEvents": "true",
                   "orderBy": "startTime", "maxResults": 250}
         if pagina:
             params["pageToken"] = pagina
@@ -202,6 +198,37 @@ def ler_agenda(agora: datetime | None = None) -> dict:
         pagina = dados.get("nextPageToken")
         if not pagina:
             break
+    return itens
+
+
+def ler_periodo(de: date, ate: date) -> list[dict]:
+    """Eventos de um período qualquer (semana, mês, ano, passado ou futuro), em ordem."""
+    meia_noite = datetime.min.time()
+    agora = datetime.now().astimezone()
+    eventos, vistos = [], set()
+    for ev in _baixar(datetime.combine(de, meia_noite).astimezone(),
+                      datetime.combine(ate + timedelta(days=1), meia_noite).astimezone()):
+        if ev.get("status") == "cancelled":
+            continue
+        titulo = (ev.get("summary") or "Sem título").strip()
+        ini, dia_todo = _quando(ev["start"])
+        termino, _ = _quando(ev.get("end", ev["start"]))
+        if (titulo, ini) in vistos:
+            continue
+        vistos.add((titulo, ini))
+        ultimo = termino.date() - timedelta(days=1) if dia_todo else termino.date()   # no dia todo, o Google manda o dia seguinte
+        eventos.append({"id": ev["id"], "titulo": titulo, "data": ini.date().isoformat(), "ate": max(ultimo, ini.date()).isoformat(),
+                        "inicio": "" if dia_todo else ini.strftime("%H:%M"), "fim": "" if dia_todo else termino.strftime("%H:%M"),
+                        "dia_todo": dia_todo, "terminou": termino <= agora})
+    return sorted(eventos, key=lambda e: (e["data"], e["inicio"]))
+
+
+def ler_agenda(agora: datetime | None = None) -> dict:
+    """Mesmo formato do agenda_ics.eventos_do_ics (hoje, amanha, dias), mais o
+    "id" de cada evento (para poder apagar)."""
+    agora = (agora or datetime.now()).astimezone()
+    inicio_hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+    itens = _baixar(inicio_hoje, inicio_hoje + timedelta(days=DIAS))
     por_data = {(inicio_hoje + timedelta(days=i)).date(): [] for i in range(DIAS)}
     vistos = set()
     for ev in itens:

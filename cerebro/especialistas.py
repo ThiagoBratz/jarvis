@@ -30,6 +30,7 @@ from datetime import date, timedelta
 
 import fontes
 import gemini
+from cerebro import consulta
 from hub import agenda_texto, comandos, correio, frases, google_agenda, ia, notion_tarefas
 
 SEM_AGENDA = "Ainda não tenho permissão pra mexer na sua agenda por aqui. Roda o etapa5.bat no PC."
@@ -62,6 +63,26 @@ def _quando(data_iso: str, inicio: str = "") -> str:
         if d.month != hoje.month:
             nome += f" de {frases.MESES[d.month - 1]}"
     return nome + (f", às {frases.hora_falada(inicio)}" if inicio else "")
+
+
+def agenda_consultar(s: dict, args: dict, original: str) -> dict:
+    """Qualquer pergunta sobre a agenda. A IA diz o período; as datas e horas vêm do Google."""
+    try:
+        de, ate = sorted((date.fromisoformat(str(args.get("de"))), date.fromisoformat(str(args.get("ate") or args.get("de")))))
+        if (ate - de).days > 800:
+            raise ValueError
+    except ValueError:
+        de, ate = comandos.periodo_pedido(original)
+    if google_agenda.configurado():
+        eventos = google_agenda.ler_periodo(de, ate)
+    else:       # só com o link iCal: enxerga duas semanas
+        dados = _ler_agenda(s)
+        if not dados.get("configurado"):
+            return {"fala": "A agenda ainda não está configurada."}
+        eventos = [{**e, "data": d["data"], "ate": d["data"], "terminou": False} for d in dados.get("dias", [])
+                   if de.isoformat() <= d["data"] <= ate.isoformat() for e in d["eventos"]]
+    so_lista = str(args.get("so_listar", "")).strip().lower() in ("sim", "s", "true")
+    return {"fala": consulta.responder(s, original, eventos, de, ate, so_lista)}
 
 
 def agenda_ver(s: dict, args: dict, original: str) -> dict:
@@ -335,7 +356,11 @@ def _f(nome: str, descricao: str, /, **campos: str) -> dict:
 
 ESPECIALISTAS = {
     "agenda": {
-        "agenda_ver": (agenda_ver, _f("agenda_ver", "Vê os compromissos de UM dia da agenda do Thiago.", dia="AAAA-MM-DD")),
+        "agenda_consultar": (agenda_consultar, _f(
+            "agenda_consultar", "Lê a agenda do Thiago em qualquer período: um dia, a semana, um mês, um ano. Use para QUALQUER pergunta sobre "
+            "compromissos, aulas, rotina, quando é algo, quantos são ou se ele está livre, não importa como ele escreva.",
+            de="primeiro dia, AAAA-MM-DD", ate="último dia, AAAA-MM-DD (igual a de, se for um dia só)",
+            so_listar="sim, se ele só quer ver os compromissos; nao, se perguntou algo específico (quando, quantos, qual, se está livre)")),
         "agenda_criar": (agenda_criar, _f("agenda_criar", "Marca um compromisso na agenda.", titulo="nome curto do compromisso",
                                          data="AAAA-MM-DD", inicio="HH:MM, vazio se for o dia todo", fim="HH:MM, vazio se não disse")),
         "agenda_apagar": (agenda_apagar, _f("agenda_apagar", "Desmarca um compromisso da agenda.", titulo="nome do compromisso", data="AAAA-MM-DD, se disse")),
@@ -371,3 +396,4 @@ DO_PC = {
 }
 FERRAMENTAS = {nome: (esp, *item) for esp, itens in ESPECIALISTAS.items() for nome, item in itens.items()}
 DECLARACOES = [declaracao for _, _, declaracao in FERRAMENTAS.values()]
+FERRAMENTAS["agenda_ver"] = ("agenda", agenda_ver, None)      # só pelas regras rápidas: um dia, sem IA

@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import date, timedelta
 
 import gemini
 from cerebro import especialistas
 from cerebro.memoria import Memoria, SemMemoria
-from hub import comandos, comandos_pc, frases, ia
+from hub import agenda_texto, comandos, comandos_pc, frases, ia
 
 log = logging.getLogger("cerebro")
 
@@ -53,12 +54,15 @@ SISTEMA = """Você é o JARVIS, assistente pessoal do Thiago, inspirado no do Ho
 
 Agora: {agora}.
 Próximos dias: {dias}.
+Períodos (de a até): {periodos}.
 O Thiago está falando pelo aparelho: {aparelho}.
 
 Jeito de falar: português do Brasil, informal e direto. {tamanho} {formato}
 
 Regras:
 - Compromissos, e-mails, tarefas, clima e notícias: use SEMPRE as ferramentas. Nunca invente nem repita valores do histórico, que podem estar velhos.
+- O Thiago escreve de um jeito diferente a cada dia, com gírias e erros. Entenda pelo sentido. "E mês que vem?" continua o assunto anterior.
+- Pergunta sobre a agenda ou a rotina dele: chame agenda_consultar com o período que ele quis dizer, usando as datas acima. Sem período claro ("quando é...", "meu próximo..."), procure de hoje até um ano à frente.
 - Para fatos atuais ou incertos, use pesquisar. Se não souber, diga que não sabe.
 - Nunca diga que fez algo (marcou, apagou, anotou, guardou) sem ter chamado a ferramenta.
 - Compromisso com dia ou hora vai para a agenda; coisa a fazer sem data vai para as tarefas.
@@ -82,6 +86,7 @@ def _sistema(aparelho: str, fatos: list[dict]) -> str:
     curto = aparelho in ("alexa", "siri")
     return SISTEMA.format(
         agora=f"{frases.frase_data()} {frases.frase_hora()}", dias=dias, aparelho=aparelho,
+        periodos="; ".join(f"{nome} = {de} a {ate}" for nome, (de, ate) in comandos.periodos(hoje).items()),
         computador=("Volume, bloquear a tela e abrir programas: use as ferramentas pc_. Outras ações no computador você ainda não faz: diga isso."
                     if aparelho == "pc" else "Música, abrir programas e volume só funcionam falando com o Jarvis no PC."),
         tamanho="No máximo duas frases curtas." if curto else "Até quatro frases, a não ser que ele peça mais detalhes.",
@@ -120,6 +125,15 @@ def _rapido(texto: str) -> tuple[str, dict] | None:
             "noticias": ("noticias", {}), "briefing": ("resumo_do_dia", {})}.get(acao)
 
 
+# Resposta que afirma algo da agenda (hora, data, "livre"): só vale se veio do Google
+AFIRMA = re.compile(r"\d{1,2}(?:h|:\d)|\d/\d|\bdia \d|\blivres?\b|\bmarcad|compromisso", re.I)
+
+
+def _pergunta_da_agenda(texto: str) -> bool:
+    n = agenda_texto.normalizar(texto)
+    return comandos.fala_de_agenda(texto) and not agenda_texto.VERBO_CRIAR.search(n) and not agenda_texto.VERBO_REMOVER.search(n)
+
+
 SO_PC = {"fala": "Música eu só controlo no PC. Fala comigo por lá."}
 
 
@@ -142,7 +156,8 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
     if not texto:
         return {"fala": "Não entendi. Pode repetir?", "especialista": "", "confirmar": False}
     mem = memoria(s)
-    s = {**s, "_memoria": mem, "_aparelho": aparelho}
+    # A Alexa só espera "limite"; os outros aparelhos aguentam uma segunda pergunta à IA
+    s = {**s, "_memoria": mem, "_aparelho": aparelho, "_prazo": time.monotonic() + limite + (0 if aparelho == "alexa" else 7)}
     especialistas.preparar(s)
 
     especialista, r = "", None
@@ -160,10 +175,19 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
             else:
                 fatos = _seguro(mem.fatos, []) if mem.configurada else []
                 antes = _seguro(mem.ultimas, []) if mem.configurada else []
-                resposta = gemini.conversar(
-                    s.get("gemini", {}), _sistema(aparelho, fatos),
-                    [*antes, {"papel": "thiago", "texto": texto}],
-                    especialistas.DECLARACOES + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
+                s.update(_antes=antes, _fatos=fatos, _formatado=aparelho == COM_TELA_FORMATADA)
+                try:
+                    resposta = gemini.conversar(
+                        s.get("gemini", {}), _sistema(aparelho, fatos),
+                        [*antes, {"papel": "thiago", "texto": texto}],
+                        especialistas.DECLARACOES + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
+                except gemini.ErroGemini:
+                    if not _pergunta_da_agenda(texto):
+                        raise
+                    # IA fora do ar ou sem cota: a agenda ainda responde, com o período entendido por regras
+                    resposta = {"texto": "", "chamada": {"nome": "agenda_consultar", "args": {"so_listar": "sim"}}}
+                if not resposta["chamada"] and _pergunta_da_agenda(texto) and AFIRMA.search(resposta["texto"]):
+                    resposta["chamada"] = {"nome": "agenda_consultar", "args": {}}      # respondeu sem olhar a agenda
                 if resposta["chamada"]:
                     especialista, r = _executar(s, resposta["chamada"]["nome"], resposta["chamada"]["args"], texto)
                 else:

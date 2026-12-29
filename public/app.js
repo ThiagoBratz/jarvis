@@ -140,9 +140,11 @@ function mensagem(papel, texto, { nota = "", quando = Date.now() } = {}) {
   const data = new Date(quando);
   separarDia(data);
   const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  const m = el("div", { className: `msg ${papel}` },
+  const rodape = [nota, hora].filter(Boolean).join(" · ");
+  const m = el("div", { className: `msg ${papel}${rodape.length > 22 ? " larga" : ""}` },
     papel === "jarvis" ? formatar(texto) : el("span", { textContent: texto }),
-    el("small", { className: "hora", textContent: [nota, hora].filter(Boolean).join(" · ") }));
+    el("small", { className: "hora", textContent: rodape }));
+  if (rodape.length <= 22) m.style.setProperty("--hora", `${rodape.length * 6 + 10}px`);
   $("conversa").append(m);
   mostrarInicio();
   noFim();
@@ -212,6 +214,8 @@ async function enviar(texto) {
     pensando.remove();
     const m = mensagem("jarvis", r.fala, { nota: r.fontes?.length ? `Pesquisei em ${r.fontes.join(" e ")}` : "" });
     if (r.confirmar) {
+      m.classList.add("larga");
+      m.style.removeProperty("--hora");
       m.insertBefore(el("div", { className: "escolha" },
         el("button", { textContent: "Sim", onclick: () => enviar("sim") }),
         el("button", { textContent: "Não", onclick: () => enviar("não") })), m.querySelector(".hora"));
@@ -235,8 +239,13 @@ function ajustarCampo() {
   const campo = $("texto");
   campo.style.height = "auto";
   campo.style.height = `${campo.scrollHeight}px`;
-  $("enviar").disabled = !campo.value.trim();
+  const vazio = !campo.value.trim();
+  $("enviar").disabled = vazio;
+  $("enviar").hidden = vazio;           // sem texto, microfone; com texto, enviar
+  $("microfone").hidden = !vazio;
 }
+// Tocar em enviar não tira o foco do campo: o teclado continua aberto
+$("enviar").addEventListener("mousedown", (ev) => ev.preventDefault());
 $("texto").addEventListener("input", ajustarCampo);
 $("texto").addEventListener("keydown", (ev) => {
   if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
