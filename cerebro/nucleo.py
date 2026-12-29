@@ -1,7 +1,7 @@
 """O coordenador: recebe uma frase, de qualquer aparelho, e devolve a resposta.
 
 O caminho de um pedido:
-1. Tem algo esperando o seu "sim" (ou a hora de um lembrete)? Resolve isso primeiro.
+1. Tem algo esperando o seu "sim" (ou a hora de um lembrete, ou o nome de uma tarefa)? Resolve isso primeiro.
 2. Regras rápidas, sem IA: "que horas são", "marca dentista amanhã às 15h"...
 3. O resto vai para o Gemini, com os fatos, o histórico e a lista de
    ferramentas dos especialistas. Ele responde ou pede UMA ferramenta.
@@ -20,7 +20,7 @@ from datetime import date, timedelta
 import gemini
 from cerebro import especialistas, lembretes
 from cerebro.memoria import Memoria, SemMemoria
-from hub import agenda_texto, comandos, comandos_pc, frases, ia
+from hub import agenda_texto, comandos, comandos_pc, frases, ia, tarefa_texto
 
 log = logging.getLogger("cerebro")
 
@@ -29,6 +29,7 @@ NAO = re.compile(r"(?:nao|n|nao quero|melhor nao|cancela|cancelar|deixa|deixa pr
 LEMBRAR = re.compile(r"^\s*(?:(?:ei|ok|hey)?\s*jarvis[\s,]+)?(?:lembra|lembre|lembre-se|guarda|guarde|grava|memoriza)(?:\s+a[ií])?(?:\s+de)?\s+que\s+(.{3,})$", re.I | re.S)
 # A IA dizendo que guardou ou que vai avisar sem ter chamado a ferramenta
 PROMETEU = re.compile(r"\b(?:guardei|anotei|salvei|agendei|marquei|cancelei|adiei|vou te (?:lembrar|avisar)|te (?:lembro|aviso))\b")
+DIZ_QUE_ANOTOU = re.compile(r"\b(?:anotei|salvei|adicionei|coloquei|criei|guardei|registrei)\b")
 
 _memoria: Memoria | None = None
 
@@ -70,6 +71,7 @@ Regras:
 - "Lembrete", "me lembra de", "me avisa": use as ferramentas lembrete_, NUNCA a agenda nem as tarefas. "Agenda", "agendar" e "marcar" são só da agenda.
 - Nunca prometa avisar por conta própria: quem diz se vai haver notificação é a ferramenta de lembrete.
 - Compromisso com dia ou hora vai para a agenda; coisa a fazer sem data vai para as tarefas.
+- Se ele falar em "Notion" ou "tarefa", é tarefa_criar mesmo com data (a data fica no título). Em "coloca isso no Notion" ou "adiciona essa tarefa", descubra pelas últimas mensagens o que é "isso" e use um título curto. Se não der para saber, pergunte "Qual é a tarefa?". Nunca use "isso" como título.
 - Você não envia e-mails nem mensagens.
 - {computador}
 - Não termine com ofertas de ajuda.
@@ -106,6 +108,9 @@ def _rapido(texto: str) -> tuple[str, dict] | None:
         return "lembrar", {"fato": re.sub(r"^eu\s+", "", fato, flags=re.I)}
     if comandos.fala_de_lembrete(texto):      # lembrete nunca vira evento: a IA entende
         return None
+    tarefa = tarefa_texto.interpretar(texto)
+    if tarefa:      # "isso" precisa do histórico: vai para a IA
+        return None if tarefa["isso"] else ("tarefa_criar", {"titulo": tarefa["titulo"]})
     pc = comandos_pc.classificar(texto)
     if pc:
         acao = pc["acao"]
@@ -113,8 +118,6 @@ def _rapido(texto: str) -> tuple[str, dict] | None:
             return "agenda_criar", {"titulo": pc["pedido"].titulo}
         if acao == "agenda_remover":
             return "agenda_apagar", {}
-        if acao == "tarefa_criar":
-            return "tarefa_criar", {"titulo": pc["titulo"]}
         if acao == "tarefas":
             return "tarefas_ver", {}
         # Os verbos de música do PC são amplos ("manda", "coloca"): aqui só vale se for música mesmo
@@ -147,6 +150,11 @@ VIRA_LEMBRETE = {"agenda_criar": "lembrete_criar", "tarefa_criar": "lembrete_cri
                  "lembrar": "lembrete_criar"}
 
 
+def _qual_tarefa() -> dict:
+    """A próxima resposta vira a tarefa."""
+    return {"fala": "Qual é a tarefa?", "pendencia": ("tarefa_titulo", {})}
+
+
 def _executar(s: dict, nome: str, args: dict, texto: str) -> tuple[str, dict]:
     if nome in VIRA_LEMBRETE and comandos.fala_de_lembrete(texto):
         nome, args = VIRA_LEMBRETE[nome], {**args, "titulo": args.get("titulo") or args.get("fato", ""), "hora": args.get("inicio", "")}
@@ -160,6 +168,10 @@ def _executar(s: dict, nome: str, args: dict, texto: str) -> tuple[str, dict]:
         return "dia", getattr(especialistas, nome)(s, args, texto)
     if nome not in especialistas.FERRAMENTAS:      # a IA inventou uma ferramenta
         return "", {"fala": "Não sei fazer isso ainda."}
+    if nome == "tarefa_criar":
+        titulo = str(args.get("titulo") or "").strip()
+        if not titulo or tarefa_texto.eh_referencia(titulo):     # nunca criar uma tarefa chamada "Isso"
+            return "tarefas", _qual_tarefa()
     especialista, funcao, _ = especialistas.FERRAMENTAS[nome]
     return especialista, funcao(s, args, texto)
 
@@ -180,12 +192,20 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
     try:
         pendencia = _seguro(lambda: mem.retirar_pendencia(aparelho)) if mem.configurada else None
         esperando_hora = bool(pendencia) and pendencia["acao"] == "lembrete_hora"
+        esperando_tarefa = bool(pendencia) and pendencia["acao"] == "tarefa_titulo"
         if esperando_hora:
             r = lembretes.completar_hora(s, pendencia["dados"], texto)
             especialista = "lembretes" if r else ""
+        if esperando_tarefa and not NAO.fullmatch(normal):
+            if SIM.fullmatch(normal):
+                especialista, r = "tarefas", _qual_tarefa()
+            else:
+                titulo = tarefa_texto.titulo_da_resposta(texto)     # vazio: é outro pedido, segue a conversa
+                if titulo:
+                    especialista, r = _executar(s, "tarefa_criar", {"titulo": titulo}, texto)
         if r:
             pass
-        elif pendencia and not esperando_hora and SIM.fullmatch(normal):
+        elif pendencia and not esperando_hora and not esperando_tarefa and SIM.fullmatch(normal):
             if pendencia["acao"].startswith("lembrete_"):
                 especialista, r = "lembretes", lembretes.executar_confirmada(s, pendencia["acao"], pendencia["dados"])
             else:
@@ -197,29 +217,39 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
             if rapido:
                 especialista, r = _executar(s, *rapido, texto)
             else:
+                pedido_tarefa = tarefa_texto.interpretar(texto)
+                isso = bool(pedido_tarefa and pedido_tarefa["isso"])
                 fatos = _seguro(mem.fatos, []) if mem.configurada else []
                 antes = _seguro(mem.ultimas, []) if mem.configurada else []
                 s.update(_antes=antes, _fatos=fatos)
-                try:
-                    resposta = gemini.conversar(
-                        s.get("gemini", {}), _sistema(aparelho, fatos),
-                        [*antes, {"papel": "thiago", "texto": texto}],
-                        especialistas.DECLARACOES + lembretes.DECLARACOES
-                        + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
-                except gemini.ErroGemini:
-                    if not _pergunta_da_agenda(texto):
-                        raise
-                    # IA fora do ar ou sem cota: a agenda ainda responde, com o período entendido por regras
-                    resposta = {"texto": "", "chamada": {"nome": "agenda_consultar", "args": {"so_listar": "sim"}}}
-                if not resposta["chamada"] and _pergunta_da_agenda(texto) and AFIRMA.search(resposta["texto"]):
-                    resposta["chamada"] = {"nome": "agenda_consultar", "args": {}}      # respondeu sem olhar a agenda
-                if resposta["chamada"]:
-                    especialista, r = _executar(s, resposta["chamada"]["nome"], resposta["chamada"]["args"], texto)
+                if isso and not antes:      # sem histórico não tem como saber o que é "isso"
+                    especialista, r = "tarefas", _qual_tarefa()
                 else:
-                    fala = ia.limpar(resposta["texto"], 1200, formatado=aparelho == COM_TELA_FORMATADA)
-                    if comandos.fala_de_lembrete(texto) and PROMETEU.search(comandos._normalizar(fala)):
-                        fala = "Não mexi em nenhum lembrete. Me diz de novo o que é e a que horas."
-                    r = {"fala": fala or "Fiquei sem resposta pra essa."}
+                    try:
+                        resposta = gemini.conversar(
+                            s.get("gemini", {}), _sistema(aparelho, fatos),
+                            [*antes, {"papel": "thiago", "texto": texto}],
+                            especialistas.DECLARACOES + lembretes.DECLARACOES
+                            + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
+                    except gemini.ErroGemini:
+                        if not _pergunta_da_agenda(texto):
+                            raise
+                        # IA fora do ar ou sem cota: a agenda ainda responde, com o período entendido por regras
+                        resposta = {"texto": "", "chamada": {"nome": "agenda_consultar", "args": {"so_listar": "sim"}}}
+                    if not resposta["chamada"] and _pergunta_da_agenda(texto) and AFIRMA.search(resposta["texto"]):
+                        resposta["chamada"] = {"nome": "agenda_consultar", "args": {}}      # respondeu sem olhar a agenda
+                    if isso and (resposta["chamada"] or {}).get("nome") != "tarefa_criar":
+                        especialista, r = "tarefas", _qual_tarefa()
+                    elif resposta["chamada"]:
+                        especialista, r = _executar(s, resposta["chamada"]["nome"], resposta["chamada"]["args"], texto)
+                    else:
+                        fala = ia.limpar(resposta["texto"], 1200, formatado=aparelho == COM_TELA_FORMATADA)
+                        dito = comandos._normalizar(fala)
+                        if comandos.fala_de_lembrete(texto) and PROMETEU.search(dito):
+                            fala = "Não mexi em nenhum lembrete. Me diz de novo o que é e a que horas."
+                        elif re.search(r"\b(?:notion|tarefa)\b", normal) and DIZ_QUE_ANOTOU.search(dito):
+                            fala = "Não anotei nada. Me diz de novo qual é a tarefa."
+                        r = {"fala": fala or "Fiquei sem resposta pra essa."}
         if r.get("confirmar"):
             mem.pedir_confirmacao(aparelho, *r["confirmar"])
         elif r.get("pendencia"):
@@ -236,7 +266,11 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
         if r.get("feito"):
             _seguro(lambda: mem.registrar(aparelho, *r["feito"]))
         _seguro(lambda: mem.anotar(aparelho, texto, r["fala"], especialista))
-    return {"fala": r["fala"], "especialista": especialista, "confirmar": bool(r.get("confirmar")),
+    perguntou_tarefa = (r.get("pendencia") or ("",))[0] == "tarefa_titulo"
+    # Na Alexa, "confirmar" é o que mantém o microfone aberto para a resposta
+    return {"fala": r["fala"], "especialista": especialista,
+            "confirmar": bool(r.get("confirmar")) or (perguntou_tarefa and aparelho == "alexa"),
+            "aguarda": "tarefa" if perguntou_tarefa else "",
             "atualizar": r.get("atualizar", ""), "cena": r.get("cena"), "fontes": r.get("fontes", []),
             "comando": r.get("comando")}
 
