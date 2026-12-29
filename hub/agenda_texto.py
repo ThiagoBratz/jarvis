@@ -1,6 +1,7 @@
 """Entende pedidos de agenda falados ou digitados, sem IA.
 
     "marca dentista amanhã às 15h"            -> criar  "Dentista", amanhã 15:00-16:00
+    "agenda jantar amanhã às 20:00"           -> criar  "Jantar", amanhã 20:00-21:00
     "adiciona reunião com Pedro sexta das 14 às 16" -> criar  14:00-16:00
     "coloca na agenda aniversário da Ana dia 25"    -> criar  dia todo
     "desmarca o dentista de amanhã"           -> remover (procura "dentista" amanhã)
@@ -37,6 +38,14 @@ def normalizar(texto: str) -> str:
 VERBO_CRIAR = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?(?:me\s+)?"
                          r"(marca|marcar|marque|agendar|agende|agenda um|agenda uma|adiciona|adicionar|adicione|"
                          r"coloca|colocar|coloque|cria|criar|crie|bota|botar|anota|anotar|anote|salva|salvar)\b")
+# "agenda jantar...": "agenda" também é o nome da agenda, então não vale quando o
+# que vem depois é pergunta ("agenda de amanhã", "agenda da semana").
+VERBO_AGENDA = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?(?:me\s+)?(agenda)\b"
+                          r"(?![\s,:]*(?:de|do|da|dos|das|na|no|pra|para|hoje|amanha|depois|semana|cheia|livre|"
+                          r"tem|ta|esta|como|o que|qual|quais|quando)\b)")
+# Por voz a pergunta costuma chegar sem "?": com "agenda ...", estas palavras em
+# qualquer ponto da frase indicam consulta ("agenda sexta tem algo às 15h")
+JEITO_DE_PERGUNTA = re.compile(r"\b(?:tem|tenho|o que|qual|quais|quando|que horas|livre)\b")
 VERBO_REMOVER = re.compile(r"^\s*(?:ei |ok )?(?:jarvis[\s,]+)?(?:por favor\s+)?"
                            r"(remove|remover|remova|apaga|apagar|apague|desmarca|desmarcar|desmarque|exclui|excluir|"
                            r"exclua|deleta|deletar|delete|tira|tirar|tire|cancela|cancelar|cancele)\b")
@@ -232,10 +241,12 @@ def interpretar(texto: str, agora: datetime | None = None) -> Pedido | None:
     original = texto.strip()
     n = normalizar(original)
     m_criar, m_remover = VERBO_CRIAR.search(n), VERBO_REMOVER.search(n)
-    if not m_criar and not m_remover:
+    m_agenda = None if m_criar or m_remover or original.endswith("?") or JEITO_DE_PERGUNTA.search(n) \
+        else VERBO_AGENDA.search(n)
+    m = m_criar or m_remover or m_agenda
+    if not m:
         return None
-    m = m_criar or m_remover
-    pedido = Pedido("criar" if m_criar else "remover")
+    pedido = Pedido("remover" if m is m_remover else "criar")
     resto = n[m.end():]
     if pedido.acao == "remover":
         # "cancela" / "para" sozinhos são "parar a fala", não apagar evento
@@ -248,6 +259,9 @@ def interpretar(texto: str, agora: datetime | None = None) -> Pedido | None:
             and not re.search(r"\b(agenda|calendario|evento|compromisso|lembrete|amanha|hoje|dia \d|\d{1,2}\s*(h|:)|as \d|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b", resto):
         return None   # "coloca uma música" não é agenda
     _achar_horario(n, pedido)
+    # "agenda ..." só cria quando tem horário: sem ele, pode ser só uma consulta
+    if m_agenda and pedido.inicio is None:
+        return None
     _achar_dia(n, pedido, hoje)
     pedido.titulo = _titulo(original, n, pedido, m.end())
     if pedido.acao == "criar":
