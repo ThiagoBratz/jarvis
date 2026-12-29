@@ -483,10 +483,12 @@ def _hora_falada(hhmm: str) -> str:
 
 
 def frases_agenda_criado(ev: dict) -> str:
-    quando = _dia_falado(ev["data"])
+    d = datetime.fromisoformat(ev["data"]).date()
+    semana = frases.SEMANA[d.weekday()] + ("-feira" if d.weekday() < 5 else "")
+    quando = f"{semana}, {d:%d/%m/%Y}"
     if ev.get("inicio"):
-        return f"Pronto, marquei {ev['titulo']} {quando}, às {_hora_falada(ev['inicio'])}."
-    return f"Pronto, coloquei {ev['titulo']} na agenda {quando}."
+        return f"Pronto, marquei {ev['titulo']} para {quando}, às {_hora_falada(ev['inicio'])}."
+    return f"Pronto, coloquei {ev['titulo']} na agenda para {quando}."
 
 
 # --------------------------------------------------------------- notion
