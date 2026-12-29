@@ -15,16 +15,19 @@ from hub.agenda_texto import normalizar
 from hub.lembrete_texto import eh_lembrete
 
 _VERBO = (r"(?:adicion(?:a|ar|e)|coloc(?:a|ar)|coloque|bota|botar|bote|poe|ponha|anot(?:a|ar|e)|cri(?:a|ar|e)"
-          r"|salv(?:a|ar|e)|joga|jogar|jogue|registr(?:a|ar|e))")
+          r"|salv(?:a|ar|e)|joga|jogar|jogue|registr(?:a|ar|e)|insere|inserir|insira|inclui|incluir|inclua"
+          r"|lanca|lancar|lance)")
 _INICIO = re.compile(
     r"^\s*(?:(?:ei|e ai|oi|ok|hey)\b[\s,]*)?(?:(?:jarvis|jarbas|jarves)\b[\s,!.:]*)?(?:(?:por favor|pfv|pf)\b[\s,]*)?"
     r"(?:(?:(?:eu )?(?:quero|preciso) que (?:voce |vc )?|(?:voce |vc )?(?:pode|consegue) |(?:eu )?quero |da pra )"
     r"(?:por favor )?)?"
     rf"(?:me )?(?:{_VERBO}|nov[ao](?= +tarefa\b))\b")
 
+# "minha lista" sozinha é a de tarefas; "minha lista de compras" (ou de músicas) não
 _DESTINO = (r"\b(?:la )?(?:(?:no|pro|para o|pra o|pra|ao|em) (?:meu )?notion(?: (?:da|de) tarefas)?"
-            r"|(?:na|para a|pra|em) (?:minha )?lista (?:de|das) tarefas(?: (?:do|no) notion)?"
+            r"|(?:na|para a|pra|em) (?:minha )?(?:lista|tabela) (?:de|das) tarefas(?: (?:do|no) notion)?"
             r"|(?:nas|para as|pras|em) (?:minhas )?tarefas(?: (?:do|no) notion)?"
+            r"|(?:na|para a|pra|em) minha lista(?! (?:de|das|do|da)\b)"
             r"|como (?:uma )?(?:nova )?tarefa)\b")
 
 # "adiciona na agenda ..." é só da agenda, mesmo citando o Notion depois
@@ -33,12 +36,13 @@ _NA_AGENDA = r"(?:(?:ai|la) )?(?:na|no|pra|para a|para o|em) (?:minha |meu )?(?:
 _MUDAR = r"\b(?:como (?:concluid|feit|pront)[ao]|em andamento)\W*$"
 
 _EDUCADO = r"(?:ai|la|aqui|pra mim|para mim|por favor|pfv)"
-_TAREFA = r"(?:(?:uma|um|a|essa|esta|mais uma) )?(?:nova )?tarefa\b(?: (?:de que|de|para|pra|chamada|que e|sobre)\b)?"
+_TAREFA = (r"(?:(?:uma|um|a|essa|esta|mais uma) )?(?:nova )?tarefa\b"
+           r"(?: (?:de que|de|para|pra|chamada|que e|sobre)(?: eu)?\b)?")
 # O que sobra na frente do título e não faz parte dele
 _SOBRA = re.compile(
     rf"^(?:{_EDUCADO}\b|{_TAREFA}|(?:isso|isto)(?= *[:,])"
     r"|(?:de )?que (?:eu )?(?:preciso|tenho que|tenho de|devo)(?: de)?\b|(?:eu )?(?:preciso|tenho que)\b"
-    r"|que\b|pra\b|para\b)")
+    r"|que\b|(?:pra|para)(?: eu)?\b)")
 
 _REFERENCIA = re.compile(
     r"(?:(?:ess[ae]|est[ae]|aquel[ae]|a mesma)(?: (?:tarefa|coisa|negocio|item|ideia|parada))?"
@@ -51,6 +55,17 @@ _PONTAS = " \t,;:.!?-\"'"
 def eh_referencia(titulo: str) -> bool:
     """"Isso", "essa tarefa"... não são nome de tarefa."""
     return bool(_REFERENCIA.fullmatch(normalizar(titulo.strip(_PONTAS))))
+
+
+# Frase feita só destas palavras, com pelo menos uma das primeiras, é desistência
+_DESISTE = {"nao", "nada", "nenhum", "nenhuma", "esquece", "obrigado", "obrigada", "valeu", "cancela", "deixa"}
+_RECHEIO = {"ah", "ok", "entao", "jarvis", "isso", "mesmo", "muito", "precisa", "quero", "sei", "pra", "la", "quieto"}
+
+
+def eh_desistencia(texto: str) -> bool:
+    """"Nada não", "esquece", "obrigado"... não são nome de tarefa."""
+    palavras = set(re.findall(r"[a-z0-9]+", normalizar(texto)))
+    return bool(palavras & _DESISTE) and palavras <= _DESISTE | _RECHEIO
 
 
 def _aparar(s: str) -> str:
@@ -135,7 +150,8 @@ def titulo_da_resposta(texto: str) -> str:
     """O título, se a frase responde "Qual é a tarefa?". Vazio: é outra conversa."""
     texto = re.sub(r"\s+", " ", texto or "").strip()
     n = normalizar(texto)
-    if not texto or texto.endswith("?") or _OUTRO.search(n) or eh_lembrete(texto) or interpretar(texto) is not None:
+    if (not texto or texto.endswith("?") or eh_desistencia(texto) or _OUTRO.search(n) or eh_lembrete(texto)
+            or interpretar(texto) is not None):
         return ""
     m = re.match(r"(?:a tarefa (?:é|e|eh)\b|(?:é|eh)\b)", texto.lower())
     resto = _aparar(_sem_destino(_aparar(texto[m.end():] if m else texto)))
@@ -158,4 +174,5 @@ def vai_para_a_nuvem(texto: str) -> bool:
     pedido = interpretar(texto)
     if pedido is not None:
         return not pedido["titulo"]
-    return time.monotonic() < _esperando_ate and bool(titulo_da_resposta(texto))
+    # a desistência também sobe, para a nuvem parar de esperar o nome
+    return time.monotonic() < _esperando_ate and (eh_desistencia(texto) or bool(titulo_da_resposta(texto)))

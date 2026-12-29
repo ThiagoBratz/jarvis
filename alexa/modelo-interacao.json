@@ -406,6 +406,7 @@
             "nova tarefa {pergunta}",
             "cria tarefa {pergunta}",
             "cria a tarefa {pergunta}",
+            "cria uma tarefa {pergunta}",
             "anota {pergunta}",
             "anota aí {pergunta}",
             "a tarefa é {pergunta}",
@@ -413,9 +414,18 @@
             "adiciona no notion {pergunta}",
             "anota no notion {pergunta}",
             "bota no notion {pergunta}",
+            "insere no notion {pergunta}",
+            "inclui no notion {pergunta}",
+            "lança no notion {pergunta}",
             "coloca {pergunta} no notion",
             "adiciona {pergunta} no notion",
-            "coloca nas minhas tarefas {pergunta}"
+            "coloca nas minhas tarefas {pergunta}",
+            "bota nas minhas tarefas {pergunta}",
+            "coloca {pergunta} nas minhas tarefas",
+            "bota {pergunta} nas minhas tarefas",
+            "coloca {pergunta} na lista de tarefas",
+            "adiciona {pergunta} na lista de tarefas",
+            "bota {pergunta} na lista de tarefas"
           ]
         },
         {

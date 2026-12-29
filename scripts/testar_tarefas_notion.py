@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import json
 import sys
+from concurrent.futures import Future
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
+sys.path.append(str(RAIZ / "alexa_nuvem" / "lambda"))
 
 from cerebro import especialistas, nucleo  # noqa: E402
 import gemini  # noqa: E402
+import lambda_function  # noqa: E402
 from hub import comandos, comandos_pc, notion_tarefas, nuvem, tarefa_texto  # noqa: E402
 
 falhas = 0
@@ -95,6 +98,11 @@ FRASES = {
     "joga estudar Python nas tarefas": "Estudar Python",
     "registra a tarefa trocar a lâmpada": "Trocar a lâmpada",
     "crie a tarefa marcar dentista": "Marcar dentista",
+    "insere comprar pão no notion": "Comprar pão",
+    "inclui estudar inglês no notion": "Estudar inglês",
+    "lança pagar a luz no notion": "Pagar a luz",
+    "coloca na tabela de tarefas limpar teclado": "Limpar teclado",
+    "coloca no notion pra eu arrumar o README": "Arrumar o README",
 }
 
 print("Cria a tarefa no PC, no iPhone e na Alexa")
@@ -107,7 +115,8 @@ for frase, titulo in FRASES.items():
         confere(f"{aparelho}: {frase}", criadas == [titulo] and r["fala"] == f"Anotei a tarefa {titulo}.", (criadas, r["fala"]))
 
 print("\n'isso' vem do histórico")
-for frase in ("coloca isso no notion", "adiciona essa tarefa no notion", "adiciona tarefa isso"):
+for frase in ("coloca isso no notion", "adiciona essa tarefa no notion", "adiciona tarefa isso",
+              "coloca isso na minha lista"):
     confere(f"PC manda para a nuvem: {frase}", comandos_pc.classificar(frase) is None and comandos.sobre_memoria(frase))
     limpar()
     mem.historico_falso.append({"papel": "thiago", "texto": "preciso renovar o RG"})
@@ -141,17 +150,29 @@ falar("comprar café")
 confere("'cria uma tarefa' + 'comprar café'", criadas == ["Comprar café"], criadas)
 limpar()
 falar("cria uma tarefa")
-falar("que horas são")
-confere("outra pergunta não vira tarefa", not criadas and not mem.pendencias, criadas)
+falar("a tarefa é comprar pão")
+confere("'a tarefa é X' grava só o X", criadas == ["Comprar pão"], criadas)
 limpar()
 falar("cria uma tarefa")
-falar("não")
-confere("'não' desiste", not criadas and not mem.pendencias, criadas)
+falar("que horas são")
+confere("outra pergunta não vira tarefa", not criadas and not mem.pendencias, criadas)
+
+print("\nDesistir ou pedir outra coisa não cria tarefa")
+for aparelho in ("iphone", "pc", "alexa"):
+    for frase in ("não", "nada não", "não, esquece", "obrigado", "valeu", "nenhuma", "cancela isso", "não precisa",
+                  "não sei", "continua a música", "desliga a música"):
+        limpar()
+        falar("cria uma tarefa", aparelho)
+        falar(frase, aparelho)
+        confere(f"{aparelho}: {frase}", not criadas and not mem.pendencias, (criadas, mem.pendencias))
+for frase in ("troca a lâmpada", "cancela a assinatura", "não esquecer o guarda-chuva"):
+    confere(f"continua sendo tarefa: {frase}", tarefa_texto.titulo_da_resposta(frase), frase)
 
 print("\nO PC manda a resposta para a nuvem")
 nuvem.pedir = lambda acao, **k: {"fala": "Qual é a tarefa?", "aguarda": "tarefa"}
 nuvem.conversar("coloca isso no notion")
 confere("resposta vai para a nuvem, não para a música", comandos.sobre_memoria("bota o lixo pra fora"))
+confere("desistência também vai para a nuvem", comandos.sobre_memoria("nada não"))
 confere("'toca Djavan' continua no PC", not comandos.sobre_memoria("toca Djavan"))
 tarefa_texto.aguardar(False)
 confere("sem pergunta pendente, nada muda", not comandos.sobre_memoria("bota o lixo pra fora"))
@@ -162,16 +183,24 @@ for frase in ("minhas tarefas", "o que tem no notion"):
 for frase in ("coloca Djavan", "coloca uma música"):
     pc = comandos_pc.classificar(frase)
     confere(f"música: {frase}", pc and pc["acao"] == "musica", pc)
-for frase in ("coloca reunião amanhã às 10", "agenda tarefa da escola amanhã às 10", "coloca na agenda tarefa amanhã"):
+for frase in ("coloca reunião amanhã às 10", "agenda tarefa da escola amanhã às 10", "coloca na agenda tarefa amanhã",
+              "adiciona na agenda apresentar o projeto no notion amanhã às 10"):
     pc = comandos_pc.classificar(frase)
     confere(f"agenda: {frase}", pc and pc["acao"] == "agenda_criar", pc)
-for frase in ("me lembra da tarefa amanhã às 9", "cria um lembrete no notion", "coloca a tarefa do relatório como concluída"):
+for frase in ("me lembra da tarefa amanhã às 9", "cria um lembrete no notion", "coloca a tarefa do relatório como concluída",
+              "coloca a tarefa do relatório como concluída no notion", "bota a tarefa do relatório como pronta",
+              "coloca leite na minha lista de compras", "coloca Djavan na minha playlist"):
     confere(f"não cria tarefa: {frase}", tarefa_texto.interpretar(frase) is None, tarefa_texto.interpretar(frase))
 
-print("\nAlexa: frases novas no modelo")
+print("\nAlexa: frases novas no modelo e como responder")
 modelo = json.loads((RAIZ / "alexa" / "modelo-interacao.json").read_text(encoding="utf-8"))
 amostras = next(i["samples"] for i in modelo["interactionModel"]["languageModel"]["intents"] if i["name"] == "TarefaIntent")
 confere("'no notion' na TarefaIntent", "coloca no notion {pergunta}" in amostras and "adiciona no notion {pergunta}" in amostras)
+futuro: Future = Future()
+futuro.set_result({"fala": "Qual é a tarefa?", "aguarda": "tarefa", "confirmar": True})
+r = lambda_function._esperar_resposta("s1", "adiciona tarefa isso", futuro)
+confere("a Alexa ensina a dizer 'a tarefa é'", "a tarefa é" in r["response"]["outputSpeech"]["text"]
+        and r["response"]["shouldEndSession"] is False, r)
 
 print(f"\nResultado: {falhas} falha(s)")
 sys.exit(1 if falhas else 0)
