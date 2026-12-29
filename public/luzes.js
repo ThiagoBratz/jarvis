@@ -3,7 +3,8 @@
 
 const CORES = [["Vermelho", "#ff0000"], ["Laranja", "#ff7a00"], ["Amarelo", "#ffd000"], ["Verde", "#00ff3c"],
   ["Ciano", "#00e5ff"], ["Azul", "#0040ff"], ["Roxo", "#8b00ff"], ["Rosa", "#ff2d95"]];
-const BRANCOS = [["Branco quente", 0], ["Neutro", 50], ["Branco frio", 100]];
+// texto do botão, nome completo (leitor de tela) e temperatura
+const BRANCOS = [["Quente", "Branco quente", 0], ["Neutro", "Branco neutro", 50], ["Frio", "Branco frio", 100]];
 
 let lampadas = [];
 let falhasLuz = {};
@@ -81,8 +82,11 @@ function controlesLuz(ids, { brilho, cor, temBrilho, temCor, temBranco }) {
     partes.push(el("div", { className: "luz-cores" }, ...prontas, livre));
   }
   if (temBranco) {
-    partes.push(el("div", { className: "luz-linha" }, ...BRANCOS.map(([nome, temp]) =>
-      el("button", { type: "button", textContent: nome, onclick: () => mudarLuz(ids, { temp }) }))));
+    partes.push(el("div", { className: "luz-brancos" }, ...BRANCOS.map(([texto, nome, temp]) => {
+      const b = el("button", { type: "button", textContent: texto, onclick: () => mudarLuz(ids, { temp }) });
+      b.setAttribute("aria-label", nome);
+      return b;
+    })));
   }
   return partes;
 }

@@ -6,6 +6,8 @@
 .luz .luz-falha { color: var(--perigo); }
 .luz-linha, .luz-cores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .luz-linha button { font-size: 15px; padding: 8px 12px; }
+.luz-brancos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.luz-brancos button { font-size: 15px; padding: 8px 4px; white-space: nowrap; }
 .luz input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--luz); }
 .luz-cores button, .luz-cores input { width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid var(--linha); border-radius: 50%; cursor: pointer; }
 .luz-cores input { background: none; overflow: hidden; }
