@@ -9,7 +9,6 @@ const el = (tag, props = {}, ...filhos) => {
   return n;
 };
 const APARELHOS = { iphone: "iPhone", pc: "PC", alexa: "Alexa", siri: "Siri" };
-const DICA = "Toque no orbe para falar";
 
 async function api(acao, dados = {}) {
   let resp;
@@ -30,6 +29,7 @@ const instalado = navigator.standalone === true || matchMedia("(display-mode: st
 const ehIphone = /iPhone|iPad/.test(navigator.userAgent);
 
 function mostrarEntrada() {
+  if ($("menu").open) $("menu").close();
   if ($("memoria").open) $("memoria").close();
   $("app").hidden = true;
   $("entrada").hidden = false;
@@ -58,19 +58,33 @@ async function abrirApp() {
   $("entrada").hidden = true;
   $("app").hidden = false;
   if (!orbeLigado) { orbeLigado = true; Orbe.iniciar($("orbe"), { aoClicar: tocarMicrofone }); }
-  $("estado").textContent = DICA;
+  $("estado").textContent = "";
+  mostrarInicio();
   await atualizarConversa();
+}
+
+// Sem mensagens na tela, aparece a tela inicial (saudação, orbe e sugestões)
+function mostrarInicio() {
+  const hora = new Date().getHours();
+  const oi = hora >= 5 && hora < 12 ? "Bom dia" : hora >= 12 && hora < 18 ? "Boa tarde" : "Boa noite";
+  $("saudacao").textContent = `${oi}, Thiago`;
+  $("app").classList.toggle("vazia", !$("conversa").childElementCount);
 }
 
 function noFim() { const c = $("conversa"); c.scrollTop = c.scrollHeight; }
 
 function mensagem(papel, texto, nota = "") {
-  $("conversa").querySelector(".vazio")?.remove();
   const m = el("div", { className: `msg ${papel}` }, el("span", { textContent: texto }), nota && el("small", { textContent: nota }));
   $("conversa").append(m);
+  mostrarInicio();
   noFim();
   return m;
 }
+
+// "Nova conversa" não apaga nada: só guarda a partir de qual mensagem a tela mostra
+const CHAVE_CORTE = window.PREVIA ? "corte-previa" : "corte";
+let corte = 0;
+try { corte = Number(localStorage.getItem(CHAVE_CORTE)) || 0; } catch { /* sem armazenamento: mostra tudo */ }
 
 let ultimoId = null;
 async function atualizarConversa() {
@@ -81,13 +95,28 @@ async function atualizarConversa() {
     if (id === ultimoId || ocupado) return;
     ultimoId = id;
     $("conversa").replaceChildren();
-    if (!conversas.length) $("conversa").append(el("p", { className: "vazio", textContent: "Nenhuma conversa ainda. O que você falar aqui, no PC ou na Alexa aparece nesta lista." }));
-    for (const c of conversas) {
+    for (const c of conversas.filter((c) => c.id > corte)) {
       const quando = new Date(c.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
       mensagem(c.papel, c.texto, c.papel === "thiago" ? `${APARELHOS[c.aparelho] || c.aparelho}, ${quando}` : "");
     }
+    mostrarInicio();
   } catch (erro) { if (!$("app").hidden) $("estado").textContent = erro.message; }
 }
+
+$("nova").addEventListener("click", async () => {
+  if (ocupado || gravacao) { $("estado").textContent = "Espere eu terminar para começar outra conversa"; return; }
+  window.speechSynthesis?.cancel();
+  parado();
+  $("conversa").replaceChildren();
+  mostrarInicio();
+  try {
+    const { conversas } = await api("historico");
+    corte = conversas.at(-1)?.id ?? corte;
+    try { localStorage.setItem(CHAVE_CORTE, String(corte)); } catch { /* vale até fechar o app */ }
+    ultimoId = null;
+    await atualizarConversa();
+  } catch (erro) { $("estado").textContent = erro.message; }
+});
 
 async function enviar(texto) {
   texto = texto.trim();
@@ -116,23 +145,30 @@ async function enviar(texto) {
   }
 }
 
-function parado() { Orbe.estado = "parado"; $("estado").textContent = DICA; }
+function parado() { Orbe.estado = "parado"; $("estado").textContent = ""; }
 
+// O campo cresce conforme o texto (o CSS limita a altura)
+function ajustarCampo() {
+  const campo = $("texto");
+  campo.style.height = "auto";
+  campo.style.height = `${campo.scrollHeight}px`;
+  $("enviar").disabled = !campo.value.trim();
+}
+$("texto").addEventListener("input", ajustarCampo);
+$("texto").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
+  ev.preventDefault();
+  $("form-falar").requestSubmit();
+});
 $("form-falar").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const texto = $("texto").value;
   if (!texto.trim() || ocupado) return;
   liberarVoz();
   $("texto").value = "";
-  trocarBotao();
+  ajustarCampo();
   enviar(texto);
 });
-function trocarBotao() {
-  const temTexto = !!$("texto").value.trim();
-  $("enviar").hidden = !temTexto;
-  $("microfone").hidden = temTexto;
-}
-$("texto").addEventListener("input", trocarBotao);
 $("atalhos").addEventListener("click", (ev) => {
   const b = ev.target.closest("button");
   if (b) { liberarVoz(); enviar(b.dataset.texto); }
@@ -168,7 +204,7 @@ function falar(texto) {
   const vozes = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-") === "pt-BR");
   fala.voice = vozes.find((v) => /premium|enhanced|aprimorad/i.test(v.name + v.voiceURI)) || vozes[0] || null;
   Orbe.estado = "falando";
-  $("estado").textContent = "Toque no orbe para interromper";
+  $("estado").textContent = "Toque no microfone para interromper";
   const pulso = setInterval(() => Orbe.pulsar(), 380);
   const limite = setTimeout(() => fala.onend(), 4000 + texto.length * 110);   // às vezes o iOS não avisa o fim
   fala.onend = fala.onerror = () => {
@@ -272,7 +308,7 @@ async function ouvir() {
   } catch (erro) { Orbe.estado = "parado"; $("estado").textContent = erro.message; }
 }
 
-// ------------------------------------------------------------- memória
+// ------------------------------------------- menu, memória e ajustes
 function item(texto, nota, rotulo, acao) {
   const li = el("li", {}, el("span", {}, texto, nota && el("small", { textContent: nota })));
   if (acao) li.append(el("button", { textContent: rotulo, onclick: async (ev) => {
@@ -293,9 +329,24 @@ async function carregarMemoria() {
   lista("lista-aparelhos", m.aparelhos.map((a) => item(a.este ? `${a.nome} (este)` : a.nome, `Último uso: ${dia(a.visto)}`, "Remover", a.este ? null : () => api("aparelho_remover", { id: a.id }))),
     "Nenhum aparelho.");
 }
-$("abrir-memoria").addEventListener("click", async () => {
+
+async function abrirSecao(secao, titulo) {
+  $("menu").close();
+  $("titulo-folha").textContent = titulo;
+  $("erro-folha").textContent = "";
+  document.querySelectorAll("#memoria section").forEach((s) => { s.hidden = s.dataset.secao !== secao; });
   $("memoria").showModal();
-  try { await carregarMemoria(); } catch (erro) { if ($("memoria").open) lista("lista-fatos", [], erro.message); }
+  if (secao === "ajustes") return;
+  try { await carregarMemoria(); } catch (erro) { $("erro-folha").textContent = erro.message; }
+}
+$("abrir-menu").addEventListener("click", () => $("menu").showModal());
+$("menu").addEventListener("click", (ev) => {
+  if (ev.target === $("menu")) {      // toque fora da gaveta (o fundo escuro) fecha
+    if (ev.clientX > $("menu").getBoundingClientRect().right) $("menu").close();
+    return;
+  }
+  const b = ev.target.closest("button");
+  if (b) abrirSecao(b.dataset.secao, b.textContent);
 });
 $("fechar-memoria").addEventListener("click", () => $("memoria").close());
 $("memoria").addEventListener("close", () => { $("siri").hidden = true; $("chave-siri").textContent = ""; });
@@ -305,7 +356,6 @@ $("criar-siri").addEventListener("click", async () => {
     $("chave-siri").textContent = (await api("chave_siri")).chave;
     $("url-siri").textContent = `${location.origin}/api/jarvis`;
     $("siri").hidden = false;
-    carregarMemoria();
   } catch (erro) { alert(erro.message); }
 });
 $("copiar-siri").addEventListener("click", async () => {
@@ -324,7 +374,7 @@ $("sair").addEventListener("click", async () => {
 
 // -------------------------------------------------------------- início
 mostrarVoz();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !window.PREVIA) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // Voltou para o app: mostra o que foi falado no PC ou na Alexa enquanto isso
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) atualizarConversa(); });
 api("quem").then(abrirApp).catch((erro) => {
