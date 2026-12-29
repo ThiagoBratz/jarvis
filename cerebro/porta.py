@@ -16,7 +16,7 @@ import binascii
 import hmac
 
 import gemini
-from cerebro import nucleo
+from cerebro import avisos, nucleo
 from cerebro.memoria import SemMemoria, resumo_hash
 
 COOKIE = "jarvis"
@@ -127,6 +127,14 @@ def _acoes(s: dict, acao: str, dados: dict, quem: dict) -> tuple[int, dict, str 
         return _bom({"ok": True})
     if acao == "aparelho_remover":
         return _bom({"ok": mem.remover_aparelho(_numero(dados.get("id")) or 0)})
+    if acao == "push_chave":     # a chave pública pode ir para o app
+        return _bom({"chave": avisos.chave_publica() if avisos.configurado() else ""})
+    if acao == "push_inscrever":
+        if aparelho != "iphone":
+            return _erro(403, "Este aparelho não pode fazer isso.")
+        if not avisos.inscrever(mem, quem["id"], dados.get("inscricao")):
+            return _erro(400, "Inscrição de notificação inválida.")
+        return _bom({"ok": True, "programados": avisos.programar_pendentes(mem)})
     if acao == "chave_siri":
         mem.registrar(aparelho, "criou chave", "Atalho da Siri")
         return _bom({"chave": mem.criar_aparelho("Atalho da Siri", "siri")})

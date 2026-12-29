@@ -9,6 +9,7 @@ Tabelas:
     aparelhos   quem pode falar com ele (só o hash da chave, nunca a chave)
     codigos     códigos de uso único para conectar um celular (valem 10 min)
     tentativas  códigos errados, para travar quem fica chutando
+    inscricoes  celulares que recebem notificação (somem junto com o aparelho)
 
 O banco "dorme" depois de 5 min parado e acorda na primeira consulta. Se ele
 estiver fora do ar, quem chama trata o erro e o JARVIS responde sem memória.
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS lembretes (
     aparelho TEXT NOT NULL, titulo TEXT NOT NULL, quando TIMESTAMPTZ NOT NULL,
     situacao TEXT NOT NULL DEFAULT 'pendente' CHECK (situacao IN ('pendente', 'enviado', 'cancelado')));
 CREATE INDEX IF NOT EXISTS lembretes_pendentes ON lembretes (quando) WHERE situacao = 'pendente';
+ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS programado TIMESTAMPTZ;
+ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS no_chat BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS pendencias (
     aparelho TEXT PRIMARY KEY, quando TIMESTAMPTZ NOT NULL DEFAULT now(),
     acao TEXT NOT NULL, dados JSONB NOT NULL);
@@ -54,6 +57,10 @@ CREATE TABLE IF NOT EXISTS aparelhos (
 CREATE TABLE IF NOT EXISTS codigos (
     codigo_hash TEXT PRIMARY KEY, expira TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS tentativas (quando TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS inscricoes (
+    endpoint TEXT PRIMARY KEY, criado TIMESTAMPTZ NOT NULL DEFAULT now(),
+    aparelho_id BIGINT NOT NULL REFERENCES aparelhos(id) ON DELETE CASCADE,
+    p256dh TEXT NOT NULL, auth TEXT NOT NULL);
 """
 
 # Sem letras e números parecidos (0/O, 1/I/L), para ler na tela e digitar no celular
@@ -158,16 +165,54 @@ class Memoria:
                          (aparelho, titulo[:200], quando))[0]["id"]
 
     def lembretes_pendentes(self) -> list[dict]:
-        return self._sql("SELECT id, titulo, quando FROM lembretes WHERE situacao = 'pendente' "
+        return self._sql("SELECT id, titulo, quando, programado FROM lembretes WHERE situacao = 'pendente' "
                          "AND quando > now() - interval '1 day' ORDER BY quando LIMIT 200")
 
     def adiar_lembrete(self, id_lembrete: int, quando: datetime) -> bool:
-        return bool(self._sql("UPDATE lembretes SET quando = %s WHERE id = %s AND situacao = 'pendente' RETURNING id",
+        return bool(self._sql("UPDATE lembretes SET quando = %s, no_chat = false WHERE id = %s AND situacao = 'pendente' RETURNING id",
                               (quando, id_lembrete)))
 
     def cancelar_lembrete(self, id_lembrete: int) -> bool:
         return bool(self._sql("UPDATE lembretes SET situacao = 'cancelado' WHERE id = %s AND situacao = 'pendente' "
                               "RETURNING id", (id_lembrete,)))
+
+    # ---------------------------------------------------- notificação
+    def lembretes_a_programar(self, ate: datetime) -> list[dict]:
+        return self._sql("SELECT id, quando FROM lembretes WHERE situacao = 'pendente' AND quando > now() "
+                         "AND quando <= %s AND programado IS DISTINCT FROM quando ORDER BY quando LIMIT 100", (ate,))
+
+    def marcar_programado(self, id_lembrete: int, quando: datetime) -> None:
+        self._sql("UPDATE lembretes SET programado = %s WHERE id = %s AND quando = %s", (quando, id_lembrete, quando))
+
+    def disparar_lembrete(self, id_lembrete: int, quando: datetime) -> dict | None:
+        """Numa instrução só: marca como enviado e põe "Lembrete: ..." no chat.
+
+        Disparo repetido, cancelado ou adiado (horário diferente) não acha nada."""
+        linhas = self._sql(
+            "WITH v AS (SELECT id, no_chat FROM lembretes WHERE id = %s AND situacao = 'pendente' "
+            "AND quando = %s AND quando <= now() + interval '2 minutes' FOR UPDATE), "
+            "d AS (UPDATE lembretes l SET situacao = 'enviado', no_chat = true FROM v WHERE l.id = v.id "
+            "RETURNING l.id, l.titulo, v.no_chat AS repetido), "
+            "c AS (INSERT INTO conversas (aparelho, papel, texto, especialista) "
+            "SELECT 'iphone', 'jarvis', 'Lembrete: ' || titulo, 'lembretes' FROM d WHERE NOT repetido) "
+            "SELECT id, titulo FROM d", (id_lembrete, quando))
+        return linhas[0] if linhas else None
+
+    def reabrir_lembrete(self, id_lembrete: int, quando: datetime) -> bool:
+        """A notificação não saiu: volta a pendente, para a nova tentativa do QStash."""
+        return bool(self._sql("UPDATE lembretes SET situacao = 'pendente' WHERE id = %s AND quando = %s "
+                              "AND situacao = 'enviado' RETURNING id", (id_lembrete, quando)))
+
+    def inscrever(self, id_aparelho: int, endpoint: str, p256dh: str, auth: str) -> None:
+        self._sql("INSERT INTO inscricoes (endpoint, aparelho_id, p256dh, auth) VALUES (%s, %s, %s, %s) "
+                  "ON CONFLICT (endpoint) DO UPDATE SET aparelho_id = EXCLUDED.aparelho_id, "
+                  "p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth", (endpoint, id_aparelho, p256dh, auth))
+
+    def inscricoes(self) -> list[dict]:
+        return self._sql("SELECT endpoint, p256dh, auth FROM inscricoes ORDER BY criado DESC LIMIT 10")
+
+    def remover_inscricao(self, endpoint: str) -> None:
+        self._sql("DELETE FROM inscricoes WHERE endpoint = %s", (endpoint,))
 
     # -------------------------------------------------- confirmações
     def pedir_confirmacao(self, aparelho: str, acao: str, dados: dict) -> None:
