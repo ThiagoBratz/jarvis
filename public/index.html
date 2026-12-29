@@ -81,6 +81,12 @@
       <section data-secao="memoria"><h3>O que eu fiz</h3><ul id="lista-registro"></ul></section>
       <section data-secao="aparelhos"><h3>Aparelhos conectados</h3><ul id="lista-aparelhos"></ul></section>
       <section data-secao="ajustes">
+        <h3>Notificações</h3>
+        <p>Para os lembretes avisarem mesmo com o app fechado.</p>
+        <button id="ativar-avisos" type="button" disabled>Ativar notificações</button>
+        <p id="estado-avisos" aria-live="polite"></p>
+      </section>
+      <section data-secao="ajustes">
         <h3>Falar pela Siri</h3>
         <p>Crie a chave e siga os passos para montar o atalho.</p>
         <button id="criar-siri">Criar chave da Siri</button>
@@ -105,6 +111,7 @@
   </dialog>
   <script src="/orbe.js"></script>
   <script src="/app.js"></script>
+  <script src="/avisos.js"></script>
   <script src="/teclado.js"></script>
 </body>
 </html>
