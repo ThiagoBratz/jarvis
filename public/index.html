@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Jarvis</title>
   <meta name="description" content="JARVIS pessoal do Thiago Bratz">
-  <meta name="theme-color" content="#02060d">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#02060d" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Jarvis">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icone-180.png">
   <link rel="icon" href="/icone-192.png">
@@ -29,37 +31,54 @@
   </main>
 
   <!-- Conversa -->
-  <div id="app" class="app" hidden>
+  <div id="app" class="app vazia" hidden>
     <header>
-      <button id="abrir-memoria" class="icone" aria-label="Memória e ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <button id="abrir-menu" class="icone" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <span class="titulo">Jarvis</span>
       <button id="voz" class="icone" aria-pressed="true" aria-label="Resposta em voz alta"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="ondas" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="corte" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
+      <button id="nova" class="icone" aria-label="Nova conversa" title="Nova conversa"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
     </header>
-    <div class="orbe-caixa"><canvas id="orbe" role="button" aria-label="Falar com o Jarvis"></canvas></div>
-    <p id="estado" class="estado" aria-live="polite"></p>
+
+    <div id="inicio" class="inicio">
+      <div class="orbe-caixa"><canvas id="orbe" role="button" aria-label="Falar com o Jarvis"></canvas></div>
+      <h1 id="saudacao">Olá, Thiago</h1>
+      <p>Toque no orbe para falar ou escreva abaixo.</p>
+      <nav id="atalhos" class="atalhos" aria-label="Sugestões">
+        <button data-texto="Me dá o resumo do dia">Resumo do dia</button>
+        <button data-texto="O que eu tenho hoje?">Agenda</button>
+        <button data-texto="Minhas tarefas">Tarefas</button>
+        <button data-texto="Tenho e-mail novo?">E-mails</button>
+        <button data-texto="Como tá o tempo?">Clima</button>
+        <button data-texto="Quais são as notícias?">Notícias</button>
+      </nav>
+    </div>
     <section id="conversa" class="conversa" aria-label="Conversa"></section>
-    <nav id="atalhos" class="atalhos" aria-label="Atalhos">
-      <button data-texto="Me dá o resumo do dia">Resumo do dia</button>
-      <button data-texto="O que eu tenho hoje?">Agenda</button>
-      <button data-texto="Minhas tarefas">Tarefas</button>
-      <button data-texto="Tenho e-mail novo?">E-mails</button>
-      <button data-texto="Como tá o tempo?">Clima</button>
-      <button data-texto="Quais são as notícias?">Notícias</button>
-    </nav>
+    <p id="estado" class="estado" aria-live="polite"></p>
     <form id="form-falar" class="barra">
-      <input id="texto" enterkeyhint="send" autocomplete="off" placeholder="Fala com o Jarvis" aria-label="Mensagem">
-      <button id="enviar" class="redondo" aria-label="Enviar" hidden><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+      <textarea id="texto" rows="1" enterkeyhint="send" autocomplete="off" placeholder="Fala com o Jarvis" aria-label="Mensagem"></textarea>
       <button id="microfone" type="button" class="redondo" aria-label="Falar"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button>
+      <button id="enviar" class="redondo" aria-label="Enviar" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
     </form>
   </div>
 
-  <!-- Memória e ajustes -->
+  <!-- Menu da esquerda -->
+  <dialog id="menu" class="gaveta" aria-label="Menu">
+    <nav>
+      <button data-secao="memoria">Memória</button>
+      <button data-secao="aparelhos">Aparelhos</button>
+      <button data-secao="ajustes">Ajustes</button>
+    </nav>
+  </dialog>
+
+  <!-- Memória, aparelhos e ajustes: a mesma folha, mostrando uma parte de cada vez -->
   <dialog id="memoria" class="folha">
-    <div class="folha-topo"><h2>Memória</h2><button id="fechar-memoria" class="icone" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="folha-topo"><h2 id="titulo-folha">Memória</h2><button id="fechar-memoria" class="icone" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="folha-corpo">
-      <section><h3>O que eu sei sobre você</h3><ul id="lista-fatos"></ul></section>
-      <section><h3>O que eu fiz</h3><ul id="lista-registro"></ul></section>
-      <section><h3>Aparelhos conectados</h3><ul id="lista-aparelhos"></ul></section>
-      <section>
+      <p id="erro-folha" class="erro" role="alert"></p>
+      <section data-secao="memoria"><h3>O que eu sei sobre você</h3><ul id="lista-fatos"></ul></section>
+      <section data-secao="memoria"><h3>O que eu fiz</h3><ul id="lista-registro"></ul></section>
+      <section data-secao="aparelhos"><h3>Aparelhos conectados</h3><ul id="lista-aparelhos"></ul></section>
+      <section data-secao="ajustes">
         <h3>Falar pela Siri</h3>
         <p>Crie a chave e siga os passos para montar o atalho.</p>
         <button id="criar-siri">Criar chave da Siri</button>
@@ -79,7 +98,7 @@
           <p>Depois é só dizer: “E aí Siri, Jarvis”.</p>
         </div>
       </section>
-      <section><h3>Apagar</h3><button id="apagar-conversas" class="perigo">Apagar todas as conversas</button><button id="sair" class="perigo">Desconectar este aparelho</button></section>
+      <section data-secao="ajustes"><h3>Apagar</h3><button id="apagar-conversas" class="perigo">Apagar todas as conversas</button><button id="sair" class="perigo">Desconectar este aparelho</button></section>
     </div>
   </dialog>
   <script src="/orbe.js"></script>
