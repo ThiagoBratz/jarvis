@@ -27,6 +27,11 @@ _DESTINO = (r"\b(?:la )?(?:(?:no|pro|para o|pra o|pra|ao|em) (?:meu )?notion(?: 
             r"|(?:nas|para as|pras|em) (?:minhas )?tarefas(?: (?:do|no) notion)?"
             r"|como (?:uma )?(?:nova )?tarefa)\b")
 
+# "adiciona na agenda ..." é só da agenda, mesmo citando o Notion depois
+_NA_AGENDA = r"(?:(?:ai|la) )?(?:na|no|pra|para a|para o|em) (?:minha |meu )?(?:agenda|calendario)\b"
+# "coloca a tarefa X como concluída" muda uma tarefa, não cria
+_MUDAR = r"\b(?:como (?:concluid|feit|pront)[ao]|em andamento)\W*$"
+
 _EDUCADO = r"(?:ai|la|aqui|pra mim|para mim|por favor|pfv)"
 _TAREFA = r"(?:(?:uma|um|a|essa|esta|mais uma) )?(?:nova )?tarefa\b(?: (?:de que|de|para|pra|chamada|que e|sobre)\b)?"
 # O que sobra na frente do título e não faz parte dele
@@ -90,12 +95,16 @@ def interpretar(texto: str) -> dict | None:
         return None
     n = normalizar(texto)
     verbo = _INICIO.match(n)
-    if not verbo or re.search(r"\b(?:como (?:concluid|feit)[ao]|em andamento)\W*$", n):
+    if not verbo:
         return None
     resto = _aparar(texto[verbo.end():])
+    if re.match(_NA_AGENDA, normalizar(resto)):
+        return None
     if not (re.search(_DESTINO, normalizar(resto)) or re.match(_TAREFA, normalizar(resto))):
         return None
     resto = _aparar(_sem_destino(resto))
+    if re.search(_MUDAR, normalizar(resto)):
+        return None
     while resto:
         if eh_referencia(resto):
             return {"titulo": "", "isso": True}
@@ -107,12 +116,15 @@ def interpretar(texto: str) -> dict | None:
 
 
 # ------------------------------------------ a resposta a "Qual é a tarefa?"
-# Frases que são claramente outro pedido, e não o nome da tarefa.
-# "bota o lixo pra fora" é tarefa; "coloca Djavan" e "coloca a música" são outro pedido.
+# Frases que são claramente outro pedido (ou desistência), e não o nome da tarefa.
+# "bota o lixo pra fora" e "troca a lâmpada" são tarefa; "coloca Djavan" e "desliga a música" não.
 _OUTRO = re.compile(
     r"^\s*(?:(?:ei|ok|hey)[\s,]+)?(?:jarvis[\s,]*)?(?:"
     r"(?:que|qual|quais|quando|como|quem|onde|quanto|quantos|o que|me (?:diz|fala|mostra|conta)|mostra|toca|toque"
     r"|(?:coloca|coloque|bota|poe)(?! (?:o|a|os|as) (?!(?:musica|som|playlist|volume|radio|album)\b))"
+    r"|(?:cancela|continua|desliga|volta|passa|troca)"
+    r"(?=\W*$| (?:isso|isto|tudo)\b| (?:(?:a|o|essa|esse|de|pra) )?(?:musica|som|faixa|video)\b)"
+    r"|nao (?:precisa|sei|quero)|deixa (?:pra la|quieto)|esquece|despausa|play"
     r"|pausa|proxima|pula|abre|aumenta|abaixa|bloqueia|volume|marca|marque|agenda|desmarca|pare"
     r"|para de|bom dia|boa tarde|boa noite)\b"
     r"|(?:(?:o|a|os|as|meu|minha|meus|minhas) )?(?:clima|tempo|noticias|agenda|compromissos|e-?mails?|tarefas"
@@ -125,7 +137,7 @@ def titulo_da_resposta(texto: str) -> str:
     n = normalizar(texto)
     if not texto or texto.endswith("?") or _OUTRO.search(n) or eh_lembrete(texto) or interpretar(texto) is not None:
         return ""
-    m = re.match(r"(?:a tarefa (?:e|eh)\b|(?:é|eh)\b)", texto.lower())
+    m = re.match(r"(?:a tarefa (?:é|e|eh)\b|(?:é|eh)\b)", texto.lower())
     resto = _aparar(_sem_destino(_aparar(texto[m.end():] if m else texto)))
     return "" if eh_referencia(resto) else _titulo(resto)
 

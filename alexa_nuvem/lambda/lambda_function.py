@@ -299,6 +299,12 @@ def _esperar_resposta(sessao: str, pergunta_feita: str, futuro) -> dict:
         return resposta("A IA não respondeu agora. Tenta de novo daqui a pouco.")
     _pendentes.pop(sessao, None)
     texto = ia.limpar(r["fala"], 600)
+    if r.get("aguarda") == "tarefa":
+        # A Alexa só entende frases do modelo: ensina a responder "a tarefa é ..."
+        dica = "Diga: a tarefa é, e o nome."
+        corpo = resposta(f"{texto} {dica}", fim=False, reprompt=dica, titulo="Qual é a tarefa?")
+        corpo["sessionAttributes"] = {"confirmar": True}   # "não" chega ao cérebro e desiste
+        return corpo
     if r.get("confirmar"):
         corpo = resposta(texto, fim=False, reprompt="É só dizer sim ou não.", titulo="Confirma?")
         corpo["sessionAttributes"] = {"confirmar": True}
