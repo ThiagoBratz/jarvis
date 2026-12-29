@@ -13,6 +13,9 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+# "Lembrete" e "me lembra" não são agenda nem comando pronto: quem resolve é o cérebro na nuvem
+from hub.lembrete_texto import eh_lembrete as fala_de_lembrete
+
 
 def _normalizar(texto: str) -> str:
     """Minúsculas, sem acento e sem o "jarvis" do começo."""
@@ -21,14 +24,6 @@ def _normalizar(texto: str) -> str:
     texto = re.sub(r"[^\w\s-]", " ", texto)
     texto = re.sub(r"^\s*(ei |e ai |oi |ok |hey )?(jarvis|jarbas|jarves)[\s,]*", "", texto)
     return re.sub(r"\s+", " ", texto).strip()
-
-
-# "Lembrete" e "me lembra" não são agenda nem comando pronto: quem resolve é o cérebro na nuvem
-_LEMBRETE = re.compile(r"\blembretes?\b|\bme (?:lembra|lembre|lembrar|relembra|relembre)\b|\blembr[ae][ -]me\b")
-
-
-def fala_de_lembrete(texto: str) -> bool:
-    return bool(_LEMBRETE.search(_normalizar(texto)))
 
 
 # A ordem importa: a primeira regra que bater ganha.

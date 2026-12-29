@@ -12,7 +12,8 @@ import re
 from hub.agenda_texto import normalizar
 
 LEMBRETE = re.compile(r"\blembretes?\b"
-                      r"|\bme (?:lembr(?:a|e|ar)|avis(?:a|e|ar))\b"
+                      r"|\bme (?:(?:re)?lembr(?:a|e|ar)|avis(?:a|e|ar))\b"
+                      r"|\blembr(?:a|e)[ -]me\b"
                       r"|\blembr(?:a|e) (?:de|pra|para) (?!que\b|mim\b)"
                       r"|\bnao (?:me )?deix(?:a|e) (?:eu )?esquecer\b")
 
