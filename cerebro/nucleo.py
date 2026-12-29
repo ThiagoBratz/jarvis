@@ -1,7 +1,7 @@
 """O coordenador: recebe uma frase, de qualquer aparelho, e devolve a resposta.
 
 O caminho de um pedido:
-1. Tem algo esperando o seu "sim"? Resolve isso primeiro.
+1. Tem algo esperando o seu "sim" (ou a hora de um lembrete)? Resolve isso primeiro.
 2. Regras rápidas, sem IA: "que horas são", "marca dentista amanhã às 15h"...
 3. O resto vai para o Gemini, com os fatos, o histórico e a lista de
    ferramentas dos especialistas. Ele responde ou pede UMA ferramenta.
@@ -18,9 +18,9 @@ import time
 from datetime import date, timedelta
 
 import gemini
-from cerebro import especialistas
+from cerebro import especialistas, lembretes
 from cerebro.memoria import Memoria, SemMemoria
-from hub import agenda_texto, comandos, comandos_pc, frases, ia
+from hub import agenda_texto, comandos, comandos_pc, frases, ia, lembrete_texto
 
 log = logging.getLogger("cerebro")
 
@@ -65,7 +65,9 @@ Regras:
 - Pergunta sobre a agenda ou a rotina dele: chame agenda_consultar com o período que ele quis dizer, usando as datas acima. Sem período claro ("quando é...", "meu próximo..."), procure de hoje até um ano à frente.
 - Para fatos atuais ou incertos, use pesquisar. Se não souber, diga que não sabe.
 - Nunca diga que fez algo (marcou, apagou, anotou, guardou) sem ter chamado a ferramenta.
-- Compromisso com dia ou hora vai para a agenda; coisa a fazer sem data vai para as tarefas.
+- Lembrete ("me lembra", "lembrete", "me avisa às") NUNCA é agenda nem tarefa: use as ferramentas lembrete_, mesmo sem horário, e não invente a hora. "Agenda" e "agendar" são só a agenda. "Lembra que..." é memória.
+- A notificação de lembrete ainda não existe: nunca prometa avisar.
+- Fora os lembretes, compromisso com dia ou hora vai para a agenda; coisa a fazer sem data vai para as tarefas.
 - Você não envia e-mails nem mensagens.
 - {computador}
 - Não termine com ofertas de ajuda.
@@ -100,6 +102,8 @@ def _rapido(texto: str) -> tuple[str, dict] | None:
     if m:
         fato = m.group(1).strip()
         return "lembrar", {"fato": re.sub(r"^eu\s+", "", fato, flags=re.I)}
+    if lembrete_texto.eh_lembrete(texto):      # lembrete passa sempre pela IA
+        return None
     pc = comandos_pc.classificar(texto)
     if pc:
         acao = pc["acao"]
@@ -130,6 +134,8 @@ AFIRMA = re.compile(r"\d{1,2}(?:h|:\d)|\d/\d|\bdia \d|\blivres?\b|\bmarcad|compr
 
 
 def _pergunta_da_agenda(texto: str) -> bool:
+    if lembrete_texto.eh_lembrete(texto):
+        return False
     n = agenda_texto.normalizar(texto)
     return comandos.fala_de_agenda(texto) and not agenda_texto.VERBO_CRIAR.search(n) and not agenda_texto.VERBO_REMOVER.search(n)
 
@@ -138,6 +144,10 @@ SO_PC = {"fala": "Música eu só controlo no PC. Fala comigo por lá."}
 
 
 def _executar(s: dict, nome: str, args: dict, texto: str) -> tuple[str, dict]:
+    if not LEMBRAR.match(texto):
+        nome = lembretes.corrigir_ferramenta(nome, texto)
+    if nome in lembretes.FERRAMENTAS:
+        return "lembretes", lembretes.FERRAMENTAS[nome][0](s, args, texto)
     if nome == "musica":
         return "", dict(SO_PC)
     if nome in especialistas.DO_PC and s["_aparelho"] == "pc":
@@ -164,11 +174,17 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
     normal = comandos._normalizar(texto)
     try:
         pendencia = _seguro(lambda: mem.retirar_pendencia(aparelho)) if mem.configurada else None
-        if pendencia and SIM.fullmatch(normal):
-            r = especialistas.executar_confirmada(s, pendencia["acao"], pendencia["dados"])
-        elif pendencia and NAO.fullmatch(normal):
+        if pendencia and NAO.fullmatch(normal):
             r = {"fala": "Beleza, deixei como estava."}
-        else:                                # qualquer outra frase cancela a pendência e segue a conversa
+        elif pendencia and pendencia["acao"] == "lembrete_hora":
+            r = lembretes.completar(s, pendencia["dados"], texto)
+            especialista = "lembretes" if r else ""
+        elif pendencia and SIM.fullmatch(normal):
+            if pendencia["acao"].startswith("lembrete_"):
+                especialista, r = "lembretes", lembretes.executar_confirmada(s, pendencia["acao"], pendencia["dados"])
+            else:
+                r = especialistas.executar_confirmada(s, pendencia["acao"], pendencia["dados"])
+        if r is None:                        # qualquer outra frase cancela a pendência e segue a conversa
             rapido = _rapido(texto)
             if rapido:
                 especialista, r = _executar(s, *rapido, texto)
@@ -180,7 +196,8 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
                     resposta = gemini.conversar(
                         s.get("gemini", {}), _sistema(aparelho, fatos),
                         [*antes, {"papel": "thiago", "texto": texto}],
-                        especialistas.DECLARACOES + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
+                        especialistas.DECLARACOES + lembretes.DECLARACOES
+                        + (list(especialistas.DO_PC.values()) if aparelho == "pc" else []), timeout=limite)
                 except gemini.ErroGemini:
                     if not _pergunta_da_agenda(texto):
                         raise
@@ -190,11 +207,15 @@ def conversar(s: dict, texto: str, aparelho: str, limite: float = 9.0) -> dict:
                     resposta["chamada"] = {"nome": "agenda_consultar", "args": {}}      # respondeu sem olhar a agenda
                 if resposta["chamada"]:
                     especialista, r = _executar(s, resposta["chamada"]["nome"], resposta["chamada"]["args"], texto)
+                elif lembretes.promessa_falsa(texto, resposta["texto"]):
+                    r = {"fala": lembretes.NAO_MEXI}
                 else:
                     fala = ia.limpar(resposta["texto"], 1200, formatado=aparelho == COM_TELA_FORMATADA)
                     r = {"fala": fala or "Fiquei sem resposta pra essa."}
         if r.get("confirmar"):
             mem.pedir_confirmacao(aparelho, *r["confirmar"])
+        elif r.get("aguardar"):              # falta a hora do lembrete: sem botões de sim/não
+            mem.pedir_confirmacao(aparelho, *r["aguardar"])
     except SemMemoria:
         r = {"fala": "Minha memória está fora do ar agora, então não consigo fazer isso. Tenta daqui a pouco."}
     except gemini.ErroGemini:
