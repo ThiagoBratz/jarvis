@@ -107,11 +107,13 @@ def interpretar(texto: str) -> dict | None:
 
 
 # ------------------------------------------ a resposta a "Qual é a tarefa?"
-# Frases que são claramente outro pedido, e não o nome da tarefa
+# Frases que são claramente outro pedido, e não o nome da tarefa.
+# "bota o lixo pra fora" é tarefa; "coloca Djavan" e "coloca a música" são outro pedido.
 _OUTRO = re.compile(
     r"^\s*(?:(?:ei|ok|hey)[\s,]+)?(?:jarvis[\s,]*)?(?:"
-    r"(?:que|qual|quais|quando|como|quem|onde|quanto|quantos|o que|me (?:diz|fala|mostra|conta)|mostra|toca|toque|coloca"
-    r"|coloque|bota|poe|pausa|proxima|pula|abre|aumenta|abaixa|bloqueia|volume|marca|marque|agenda|desmarca|pare"
+    r"(?:que|qual|quais|quando|como|quem|onde|quanto|quantos|o que|me (?:diz|fala|mostra|conta)|mostra|toca|toque"
+    r"|(?:coloca|coloque|bota|poe)(?! (?:o|a|os|as) (?!(?:musica|som|playlist|volume|radio|album)\b))"
+    r"|pausa|proxima|pula|abre|aumenta|abaixa|bloqueia|volume|marca|marque|agenda|desmarca|pare"
     r"|para de|bom dia|boa tarde|boa noite)\b"
     r"|(?:(?:o|a|os|as|meu|minha|meus|minhas) )?(?:clima|tempo|noticias|agenda|compromissos|e-?mails?|tarefas"
     r"|briefing|resumo)\b)")
