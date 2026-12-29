@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from hub import agenda_texto, lembrete_texto
+from hub import agenda_texto, lembrete_texto, tarefa_texto
 
 
 def _n(texto: str) -> str:
@@ -30,6 +30,10 @@ def classificar(texto: str) -> dict | None:
     t = _n(texto)
     if not t or lembrete_texto.eh_lembrete(texto):   # lembrete: quem resolve é a nuvem (IA)
         return None
+    # Tarefa do Notion antes de tudo: "coloca isso no notion" não é música nem agenda
+    tarefa = tarefa_texto.interpretar(texto)
+    if tarefa:      # sem título ("isso"): quem resolve é a nuvem, que tem o histórico
+        return {"acao": "tarefa_criar", "titulo": tarefa["titulo"]} if tarefa["titulo"] else None
     # Agenda primeiro quando tem dia/horário ("coloca reunião amanhã às 10")
     pedido = agenda_texto.interpretar(texto)
     if pedido and (pedido.dia_explicito or pedido.inicio is not None
@@ -62,13 +66,7 @@ def classificar(texto: str) -> dict | None:
     if re.search(r"\b(?:que musica (?:e essa|ta tocando|esta tocando)|o que (?:ta|esta) tocando|qual (?:e )?essa musica)\b", t):
         return {"acao": "musica", "controle": "info"}
 
-    # --------------------------------------------------- tarefas (Notion)
-    m = re.match(r"^(?:adiciona|adicionar|cria|criar|anota|anotar|coloca|bota|nova|novo)\s+(?:uma\s+)?(?:nova\s+)?tarefa\s+(?:de\s+|para\s+|pra\s+|chamada\s+)?(.+?)(?:\s+(?:no|na) (?:notion|lista(?: de tarefas)?))?$", t)
-    if m:
-        original = re.search(r"tarefa\s+(?:de\s+|para\s+|pra\s+|chamada\s+)?(.+)$", texto, flags=re.I)
-        titulo = original.group(1) if original else m.group(1)
-        titulo = re.sub(r"\s+(?:no|na) (?:Notion|lista(?: de tarefas)?)\s*[.!]?$", "", titulo, flags=re.I).strip(" .!")
-        return {"acao": "tarefa_criar", "titulo": titulo[:1].upper() + titulo[1:]}
+    # --------------------------------------------------- tarefas (Notion): listar
     if re.search(r"\b(?:minhas tarefas|lista de tarefas|tarefas do notion|o que (?:eu )?tenho (?:pra|para) fazer no notion|notion)\b", t) \
             or re.fullmatch(r"(?:tarefas|minhas tarefas|quais (?:sao )?(?:as )?(?:minhas )?tarefas)", t):
         return {"acao": "tarefas"}

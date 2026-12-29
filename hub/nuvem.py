@@ -18,6 +18,8 @@ from pathlib import Path
 
 import httpx
 
+from hub import tarefa_texto
+
 PASTA = Path(os.path.expanduser("~")) / ".openjarvis"
 ARQ = PASTA / "connectors" / "nuvem.json"
 FILA = PASTA / "memoria-pendente.jsonl"
@@ -64,7 +66,9 @@ def pedir(acao: str, timeout: float = 14, **dados) -> dict:
 
 
 def conversar(texto: str) -> dict:
-    return pedir("conversar", texto=texto)
+    r = pedir("conversar", texto=texto)
+    tarefa_texto.aguardar(r.get("aguarda") == "tarefa")     # perguntou "Qual é a tarefa?"
+    return r
 
 
 def _mandar(novo: dict | None) -> None:
