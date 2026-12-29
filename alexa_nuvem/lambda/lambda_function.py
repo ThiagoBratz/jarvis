@@ -274,6 +274,19 @@ PALAVRA_DA_PERGUNTA = {
 }
 
 
+# A Alexa às vezes escolhe a intenção vizinha: o destino que ele falou é que vale
+FALOU_AGENDA = re.compile(r"^(?:na|pra) (?:minha )?agenda\b|\b(?:na|pra) (?:minha )?agenda$", re.I)
+FALOU_NOTION = re.compile(r"^no (?:meu )?notion\b|\bno (?:meu )?notion$", re.I)
+
+
+def _palavra_do_pedido(intencao: str, texto: str) -> str | None:
+    if intencao == "TarefaIntent" and FALOU_AGENDA.search(texto):
+        intencao = "MarcarIntent"
+    elif intencao == "MarcarIntent" and FALOU_NOTION.search(texto):
+        intencao = "TarefaIntent"
+    return PALAVRA_DO_PEDIDO.get(intencao)
+
+
 def _perguntar_ia(pergunta_feita: str):
     return _grupo.submit(nucleo.conversar, segredos(), pergunta_feita, "alexa", LIMITE_IA)
 
@@ -319,7 +332,7 @@ def _esperar_resposta(sessao: str, pergunta_feita: str, futuro) -> dict:
 
 def pergunta(intent: dict, evento: dict) -> dict:
     texto = _valor_slot(intent, "pergunta")
-    pedido = PALAVRA_DO_PEDIDO.get(intent.get("name", ""))
+    pedido = _palavra_do_pedido(intent.get("name", ""), texto)
     if texto and pedido:
         texto = f"{pedido} {texto}"
         return _esperar_resposta(_id_sessao(evento), texto, _perguntar_ia(texto))
