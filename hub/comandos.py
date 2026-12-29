@@ -13,6 +13,7 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
+from hub import tarefa_texto
 # "Lembrete" e "me lembra" não são agenda nem comando pronto: quem resolve é o cérebro na nuvem
 from hub.lembrete_texto import eh_lembrete as fala_de_lembrete
 
@@ -43,9 +44,11 @@ REGRAS: list[tuple[str, re.Pattern]] = [
 
 
 def sobre_memoria(texto: str) -> bool:
-    """"lembra que...", "esquece que...", "o que você sabe sobre mim", lembretes e o "sim"/"não" de uma confirmação."""
+    """"lembra que...", "esquece que...", "o que você sabe sobre mim", lembretes, o "sim"/"não" de uma
+    confirmação e as tarefas que dependem da conversa ("coloca isso no notion")."""
     t = _normalizar(texto)
     return bool(fala_de_lembrete(texto)
+                or tarefa_texto.vai_para_a_nuvem(texto)
                 or re.match(r"(lembra|lembre|guarda|guarde|grava|memoriza|esquece|esqueca)( ai)?( de)? que \w", t)
                 or re.search(r"\b(sabe|lembra) (sobre|de) mim\b", t)
                 or re.fullmatch(r"sim|nao|pode|pode sim|confirma|confirmo|isso|claro|melhor nao|deixa pra la", t))
